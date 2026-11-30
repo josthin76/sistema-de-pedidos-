@@ -1,0 +1,595 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { QRCodeSVG } from 'qrcode.react'
+import type { Session } from '@supabase/supabase-js'
+import {
+  ArrowDownLeft, ArrowLeft, ArrowRight, BadgeCheck, Bell, Check, ChefHat,
+  CircleHelp, Clock3, CreditCard, FileText, LayoutDashboard, Leaf, LogOut,
+  Minus, Pencil, Plus, QrCode, ReceiptText, Search, Settings2,
+  ShoppingBag, ShoppingCart, Sparkles, Table2, Trash2, Utensils, X,
+} from 'lucide-react'
+import { demoProducts, demoTables } from './lib/demo'
+import { isDemoMode, supabase } from './lib/supabase'
+import type { AdminOrder, DiningTable, GuestOrder, OrderItem, Product } from './lib/types'
+
+const money = (amount: number) => new Intl.NumberFormat('es-BO', { style: 'currency', currency: 'BOB', maximumFractionDigits: 2 }).format(amount)
+const DEMO_PRODUCTS_KEY = 'mesa-lista-demo-products'
+const DEMO_TABLES_KEY = 'mesa-lista-demo-tables'
+const DEMO_ORDERS_KEY = 'mesa-lista-demo-orders'
+
+function readStore<T>(key: string, fallback: T): T {
+  try {
+    const value = localStorage.getItem(key)
+    return value ? JSON.parse(value) as T : fallback
+  } catch { return fallback }
+}
+
+function getGuestToken(tableCode: string) {
+  const key = `mesa-lista-guest-${tableCode}`
+  let token = localStorage.getItem(key)
+  if (!token) {
+    token = crypto.randomUUID()
+    localStorage.setItem(key, token)
+  }
+  return token
+}
+
+function App() {
+  const [adminRoute, setAdminRoute] = useState(() => window.location.pathname.startsWith('/admin'))
+  const [userEmail, setUserEmail] = useState<string | null>(null)
+  const [demoAdmin, setDemoAdmin] = useState(false)
+
+  useEffect(() => {
+    const onPop = () => setAdminRoute(window.location.pathname.startsWith('/admin'))
+    window.addEventListener('popstate', onPop)
+    const verifyStaff = async (session: Session | null) => {
+      if (!session || !supabase) { setUserEmail(null); return }
+      const { data: authorized, error } = await supabase.rpc('is_staff')
+      if (error || authorized !== true) {
+        setUserEmail(null)
+        await supabase.auth.signOut()
+        return
+      }
+      setUserEmail(session.user.email ?? null)
+    }
+    if (supabase) supabase.auth.getSession().then(({ data }) => void verifyStaff(data.session))
+    const { data } = supabase?.auth.onAuthStateChange((_event, session) => {
+      window.setTimeout(() => void verifyStaff(session), 0)
+    }) ?? { data: null }
+    return () => {
+      window.removeEventListener('popstate', onPop)
+      data?.subscription.unsubscribe()
+    }
+  }, [])
+
+  const goAdmin = () => {
+    window.history.pushState({}, '', '/admin')
+    setAdminRoute(true)
+  }
+  const goMenu = () => {
+    window.history.pushState({}, '', '/')
+    setAdminRoute(false)
+  }
+  const signOut = async () => {
+    if (supabase && userEmail) await supabase.auth.signOut()
+    setDemoAdmin(false)
+    goMenu()
+  }
+
+  if (adminRoute) {
+    const authenticated = Boolean(userEmail) || demoAdmin
+    return authenticated
+      ? <AdminApp email={userEmail ?? 'modo demostración'} onSignOut={signOut} />
+      : <AdminLogin onDemo={() => setDemoAdmin(true)} onBack={goMenu} />
+  }
+  return <CustomerApp onAdmin={goAdmin} />
+}
+
+function AdminLogin({ onDemo, onBack }: { onDemo: () => void; onBack: () => void }) {
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  const login = async (event: FormEvent) => {
+    event.preventDefault()
+    setError('')
+    if (username.trim().toLowerCase() !== 'admin') {
+      setError('El usuario administrador es admin.')
+      return
+    }
+    if (isDemoMode) {
+      if (password === 'admin1234') onDemo()
+      else setError('Contraseña incorrecta.')
+      return
+    }
+    setLoading(true)
+    try {
+      const adminEmail = (import.meta.env.VITE_ADMIN_EMAIL as string | undefined)?.trim() || 'admin@restaurante.com'
+      const { error: loginError } = await supabase!.auth.signInWithPassword({ email: adminEmail, password })
+      if (loginError) setError('No pudimos iniciar sesión. Revisa la contraseña del usuario admin en Supabase.')
+      else {
+        const { data: authorized, error: authorizationError } = await supabase!.rpc('is_staff')
+        if (authorizationError || authorized !== true) {
+          setError('La cuenta admin todavía no está habilitada en Supabase.')
+          await supabase!.auth.signOut()
+        }
+      }
+    } catch { setError('No pudimos conectar con Supabase. Intenta de nuevo.') }
+    finally { setLoading(false) }
+  }
+
+  return <main className="login-page">
+    <button className="back-link" onClick={onBack}><ArrowLeft size={17} /> Volver al menú</button>
+    <section className="login-card">
+      <div className="brand-mark large"><Utensils size={23} /></div>
+      <span className="eyebrow">MESA LISTA · CAJA</span>
+      <h1>Hola de nuevo</h1>
+      <p>Ingresa para administrar el menú y revisar las cuentas de tus mesas.</p>
+      {isDemoMode ? <div className="demo-notice"><Sparkles size={17} /><span>Demostración local: los cambios se guardan en este navegador. Ingresa con <b>admin</b> / <b>admin1234</b>.</span></div> : null}
+      <form onSubmit={login} className="login-form">
+        <label>Usuario<input type="text" value={username} onChange={e => setUsername(e.target.value)} placeholder="admin" autoComplete="username" required /></label>
+        <label>Contraseña<input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••" autoComplete="current-password" required /></label>
+        {error ? <p className="form-error">{error}</p> : null}
+        <button className="button button-primary full" disabled={loading}>{loading ? 'Ingresando…' : 'Iniciar sesión'} <ArrowRight size={16} /></button>
+      </form>
+      <p className="login-foot"><Settings2 size={14} /> {isDemoMode ? 'Acceso local de demostración.' : 'Acceso administrativo validado con Supabase.'}</p>
+    </section>
+  </main>
+}
+
+function CustomerApp({ onAdmin }: { onAdmin: () => void }) {
+  const query = new URLSearchParams(window.location.search)
+  const requestedTable = query.get('mesa')?.toLowerCase() ?? ''
+  const [products, setProducts] = useState<Product[]>(() => isDemoMode ? readStore(DEMO_PRODUCTS_KEY, demoProducts) : [])
+  const [table, setTable] = useState<DiningTable | null>(null)
+  const [menuLoading, setMenuLoading] = useState(!isDemoMode)
+  const [menuError, setMenuError] = useState('')
+  const [category, setCategory] = useState('Todo')
+  const [search, setSearch] = useState('')
+  const [cart, setCart] = useState<Record<string, number>>({})
+  const [cartOpen, setCartOpen] = useState(false)
+  const [accountOpen, setAccountOpen] = useState(false)
+  const [orders, setOrders] = useState<GuestOrder[]>([])
+  const [note, setNote] = useState('')
+  const [sending, setSending] = useState(false)
+  const [toast, setToast] = useState('')
+
+  const refreshAccount = useCallback(async () => {
+    if (!table) return
+    const token = getGuestToken(table.code)
+    if (isDemoMode) {
+      const all = readStore<GuestOrder[]>(DEMO_ORDERS_KEY, [])
+      setOrders(all.filter(order => order.table_id === table.id && (order as GuestOrder & { guest_token?: string }).guest_token === token).sort((a, b) => b.created_at.localeCompare(a.created_at)))
+      return
+    }
+    const { data, error } = await supabase!.rpc('get_guest_account', { p_table_code: table.code, p_guest_token: token })
+    if (!error && data) setOrders(data as GuestOrder[])
+  }, [table])
+
+  useEffect(() => {
+    const load = async () => {
+      if (isDemoMode) {
+        const tables = readStore(DEMO_TABLES_KEY, demoTables)
+        const found = tables.find(item => item.code === (requestedTable || 'mesa-01') && item.is_active)
+        setTable(found ?? (requestedTable ? null : tables[0] ?? null))
+        setProducts(readStore(DEMO_PRODUCTS_KEY, demoProducts).filter(item => item.is_available))
+        setMenuLoading(false)
+        return
+      }
+      if (!requestedTable) { setMenuLoading(false); return }
+      const [tableResult, productResult] = await Promise.all([
+        supabase!.from('restaurant_tables').select('id,name,code,is_active').eq('code', requestedTable).eq('is_active', true).maybeSingle(),
+        supabase!.from('products').select('*').eq('is_available', true).order('sort_order'),
+      ])
+      if (tableResult.error || productResult.error) setMenuError('No pudimos cargar el menú. Intenta actualizar la página.')
+      setTable(tableResult.data)
+      setProducts(productResult.data ?? [])
+      setMenuLoading(false)
+    }
+    void load()
+  }, [requestedTable])
+
+  useEffect(() => { void refreshAccount() }, [refreshAccount])
+  useEffect(() => {
+    const timer = window.setInterval(() => { void refreshAccount() }, 15000)
+    return () => window.clearInterval(timer)
+  }, [refreshAccount])
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(() => setToast(''), 2600)
+    return () => window.clearTimeout(timer)
+  }, [toast])
+
+  const categories = useMemo(() => ['Todo', ...Array.from(new Set(products.map(item => item.category)))], [products])
+  const filtered = products.filter(item => (category === 'Todo' || item.category === category) && `${item.name} ${item.description}`.toLowerCase().includes(search.toLowerCase()))
+  const cartCount = Object.values(cart).reduce((sum, count) => sum + count, 0)
+  const cartItems = products.filter(item => cart[item.id]).map(item => ({ ...item, quantity: cart[item.id] }))
+  const total = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
+  const changeQuantity = (id: string, diff: number) => setCart(prev => {
+    const next = { ...prev, [id]: Math.max(0, (prev[id] ?? 0) + diff) }
+    if (!next[id]) delete next[id]
+    return next
+  })
+
+  const placeOrder = async () => {
+    if (!table || cartItems.length === 0) return
+    setSending(true)
+    try {
+      const token = getGuestToken(table.code)
+      const payload = cartItems.map(item => ({ product_id: item.id, quantity: item.quantity }))
+      if (isDemoMode) {
+        const newOrder: GuestOrder & { guest_token: string } = {
+          id: crypto.randomUUID(), table_id: table.id, guest_token: token, status: 'pendiente', total,
+          note: note.trim() || null, created_at: new Date().toISOString(),
+          items: cartItems.map(item => ({ product_id: item.id, product_name: item.name, quantity: item.quantity, unit_price: item.price, subtotal: item.price * item.quantity })),
+        }
+        localStorage.setItem(DEMO_ORDERS_KEY, JSON.stringify([newOrder, ...readStore<GuestOrder[]>(DEMO_ORDERS_KEY, [])]))
+      } else {
+        const { error } = await supabase!.rpc('create_guest_order', { p_table_code: table.code, p_guest_token: token, p_items: payload, p_note: note.trim() || null })
+        if (error) throw error
+      }
+      setCart({})
+      setNote('')
+      await refreshAccount()
+      setToast('¡Pedido enviado! Puedes seguir su estado en Mi cuenta.')
+      setCartOpen(false)
+    } catch {
+      setToast('No se pudo enviar el pedido. Intenta nuevamente.')
+    } finally { setSending(false) }
+  }
+
+  return <div className="customer-app">
+    <header className="site-header">
+      <a className="brand" href="/" onClick={e => { e.preventDefault(); window.history.pushState({}, '', '/'); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>
+        <span className="brand-mark"><Utensils size={19} /></span><span className="brand-copy"><strong>la mesa</strong><small>COCINA DE TEMPORADA</small></span>
+      </a>
+      <nav className="header-nav"><a href="#menu">El menú</a><a href="#nosotros">Nuestra cocina</a></nav>
+      <div className="header-actions">
+        <span className="table-chip"><span className="status-dot" />{table?.name ?? (requestedTable ? 'Mesa no disponible' : 'Escanea tu QR')}</span>
+        <button className="admin-entry" onClick={onAdmin} title="Acceso del administrador"><Settings2 size={16} /><span>Administrador</span></button>
+        <button className="account-button" onClick={() => setAccountOpen(true)}><ReceiptText size={18} /><span>Cuenta del pedido</span>{orders.some(order => order.status !== 'pagado' && order.status !== 'cancelado') ? <i className="notification-dot" /> : null}</button>
+        <button className="cart-icon-button" aria-label="Abrir carrito" onClick={() => setCartOpen(true)}><ShoppingBag size={19} />{cartCount ? <b>{cartCount}</b> : null}</button>
+      </div>
+    </header>
+
+    <main>
+      {!table ? <section className="no-table"><div className="no-table-icon"><QrCode size={28} /></div><span className="eyebrow">BIENVENIDO A LA MESA</span><h1>Escanea el código QR de tu mesa</h1><p>El código te llevará al menú correcto para que hagas tu pedido y consultes la cuenta desde tu teléfono.</p><button className="button button-primary" onClick={onAdmin}>Acceso de caja <ArrowRight size={16} /></button></section> : <>
+        <section className="hero">
+          <div className="hero-copy"><span className="eyebrow"><Leaf size={14} /> BUENOS INGREDIENTES, BUENOS MOMENTOS</span>
+            <h1>Una buena comida<br />empieza <em>aquí.</em></h1>
+            <p>Sabores honestos, ingredientes frescos y un menú pensado para disfrutar sin prisa.</p>
+            <a className="button button-dark" href="#menu">Explorar el menú <ArrowDownLeft size={16} /></a>
+            <div className="hero-meta"><div className="avatars"><span>👨🏻‍🍳</span><span>🌿</span><span>🍋</span></div><div><strong>Hecho con cariño</strong><small>y productos locales</small></div><span className="meta-divider" /><div className="open-pill"><span className="status-dot" />Abierto hoy</div></div>
+          </div>
+          <div className="hero-art"><div className="hero-photo"><img src="https://images.unsplash.com/photo-1476224203421-9ac39bcb3327?auto=format&fit=crop&w=1400&q=90" alt="Plato de comida fresca servido en la mesa" /><div className="photo-label"><span className="photo-label-icon">✦</span><span><strong>De la cocina</strong><small>a tu mesa</small></span></div></div><div className="hero-sticker"><span>Fresco</span><strong>&</strong><span>local</span><i>✳</i></div><span className="art-spark spark-one">✳</span><span className="art-spark spark-two">✦</span></div>
+        </section>
+
+        <section id="menu" className="menu-section">
+          <div className="section-heading"><div><span className="eyebrow">HECHO AL MOMENTO</span><h2>Encuentra tu favorito</h2><p>Elige algo rico. Nosotros nos encargamos del resto.</p></div><div className="menu-heading-note"><Clock3 size={17} /><span><strong>Preparado al pedir</strong><small>Tiempo estimado: 20–30 min</small></span></div></div>
+          <div className="menu-toolbar"><div className="category-list">{categories.map(name => <button key={name} className={`category-pill ${category === name ? 'selected' : ''}`} onClick={() => setCategory(name)}>{name}</button>)}</div><label className="search-field"><Search size={17} /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar en el menú" /></label></div>
+          {menuLoading ? <div className="loading-state"><span className="spinner" /> Cargando menú…</div> : menuError ? <div className="empty-state"><CircleHelp size={22} /><p>{menuError}</p></div> : filtered.length === 0 ? <div className="empty-state"><Search size={22} /><p>No encontramos platos con esa búsqueda.</p></div> : <div className="product-grid">{filtered.map((item, index) => <article className="product-card" key={item.id}>
+            <div className="product-image"><img src={item.image_url || ''} alt={item.name} loading="lazy" onError={e => { e.currentTarget.style.display = 'none' }} /><span className="image-fallback">{['🍝', '🥗', '🍕', '🥤'][index % 4]}</span><span className="product-category">{item.category}</span><button className="add-product" onClick={() => changeQuantity(item.id, 1)} aria-label={`Agregar ${item.name}`}><Plus size={20} /></button></div>
+            <div className="product-info"><div className="product-title-row"><h3>{item.name}</h3><strong>{money(item.price)}</strong></div><p>{item.description}</p>{cart[item.id] ? <div className="inline-quantity"><button onClick={() => changeQuantity(item.id, -1)} aria-label="Quitar uno"><Minus size={14} /></button><b>{cart[item.id]} en tu pedido</b><button onClick={() => changeQuantity(item.id, 1)} aria-label="Agregar uno"><Plus size={14} /></button></div> : <button className="text-add" onClick={() => changeQuantity(item.id, 1)}>Agregar al pedido <Plus size={14} /></button>}</div>
+          </article>)}</div>}
+        </section>
+
+        <section id="nosotros" className="values-strip"><div className="value-item"><span className="value-icon"><Leaf size={20} /></span><div><strong>Ingredientes frescos</strong><small>Elegidos cada día</small></div></div><div className="value-item"><span className="value-icon"><ChefHat size={20} /></span><div><strong>Cocina con cariño</strong><small>Hecho al momento</small></div></div><div className="value-item"><span className="value-icon"><BadgeCheck size={20} /></span><div><strong>Compra sin sorpresas</strong><small>Tu cuenta siempre visible</small></div></div></section>
+      </>}
+    </main>
+
+    <footer className="site-footer"><a className="brand footer-brand" href="#"><span className="brand-mark"><Utensils size={17} /></span><span className="brand-copy"><strong>la mesa</strong><small>COCINA DE TEMPORADA</small></span></a><span>Un buen momento empieza en la mesa.</span><button onClick={onAdmin}>Acceso de caja <ArrowRight size={14} /></button></footer>
+
+    {cartCount > 0 && !cartOpen ? <button className="floating-cart" onClick={() => setCartOpen(true)}><span className="floating-cart-icon"><ShoppingCart size={19} /><b>{cartCount}</b></span><span>Ver mi pedido</span><strong>{money(total)}</strong><ArrowRight size={17} /></button> : null}
+    {cartOpen ? <div className="overlay" onMouseDown={e => { if (e.target === e.currentTarget) setCartOpen(false) }}><aside className="side-drawer">
+      <div className="drawer-heading"><div><span className="eyebrow">{table?.name ?? 'TU MESA'}</span><h2>Tu pedido</h2></div><button className="icon-button" onClick={() => setCartOpen(false)} aria-label="Cerrar"><X size={20} /></button></div>
+      {cartItems.length ? <><div className="drawer-items">{cartItems.map(item => <div className="drawer-item" key={item.id}><div className="drawer-thumb">{item.image_url ? <img src={item.image_url} alt="" /> : '🍽️'}</div><div className="drawer-item-main"><strong>{item.name}</strong><small>{money(item.price)} c/u</small><div className="quantity-control"><button onClick={() => changeQuantity(item.id, -1)}><Minus size={13} /></button><span>{item.quantity}</span><button onClick={() => changeQuantity(item.id, 1)}><Plus size={13} /></button></div></div><b className="drawer-item-price">{money(item.price * item.quantity)}</b></div>)}</div>
+        <label className="note-field">Nota para cocina <textarea value={note} onChange={e => setNote(e.target.value)} placeholder="¿Alguna indicación especial? (opcional)" maxLength={240} /></label>
+        <div className="drawer-summary"><div><span>Subtotal</span><strong>{money(total)}</strong></div><div><span>Servicio</span><strong>Incluido</strong></div><div className="summary-total"><span>Total</span><strong>{money(total)}</strong></div></div>
+        <button className="button button-primary full checkout-button" disabled={sending || !table} onClick={placeOrder}>{sending ? 'Enviando pedido…' : 'Enviar pedido a cocina'} <ArrowRight size={17} /></button><p className="secure-note"><Check size={14} /> El total de tu pedido queda visible en Mi cuenta.</p>
+      </> : <div className="empty-cart"><div><ShoppingBag size={25} /></div><h3>Aún no hay platos</h3><p>Explora el menú y agrega algo delicioso.</p><button className="button button-secondary" onClick={() => setCartOpen(false)}>Volver al menú</button></div>}
+    </aside></div> : null}
+    {accountOpen ? <AccountModal table={table} orders={orders} onClose={() => setAccountOpen(false)} /> : null}
+    {toast ? <div className="toast"><Check size={17} />{toast}</div> : null}
+  </div>
+}
+
+function AccountModal({ table, orders, onClose }: { table: DiningTable | null; orders: GuestOrder[]; onClose: () => void }) {
+  const total = orders.filter(order => order.status !== 'pagado' && order.status !== 'cancelado').reduce((sum, order) => sum + Number(order.total), 0)
+  return <div className="overlay centered" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}><section className="account-modal">
+    <div className="modal-heading"><div className="modal-heading-icon"><ReceiptText size={20} /></div><div><span className="eyebrow">{table?.name ?? 'MI CUENTA'}</span><h2>Tu cuenta</h2></div><button className="icon-button" onClick={onClose} aria-label="Cerrar"><X size={20} /></button></div>
+    {orders.length ? <><div className="account-open-total"><span>Saldo pendiente</span><strong>{money(total)}</strong><small>El equipo de caja te ayudará con el pago.</small></div><div className="account-orders">{orders.map(order => <article className="account-order" key={order.id}><div className="account-order-top"><span>Pedido · {new Date(order.created_at).toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' })}</span><StatusPill status={order.status} /></div><div className="account-order-items">{order.items.map((item, index) => <div key={`${order.id}-${index}`}><span>{item.quantity} × {item.product_name}</span><strong>{money(item.subtotal)}</strong></div>)}</div>{order.note ? <p className="order-note"><span>Nota:</span> {order.note}</p> : null}<div className="account-order-total"><span>Total del pedido</span><strong>{money(Number(order.total))}</strong></div></article>)}</div></> : <div className="empty-account"><span><FileText size={24} /></span><h3>Aún no tienes pedidos</h3><p>Cuando envíes tu primer pedido, aquí podrás ver los platos y el total de tu cuenta.</p></div>}
+    <div className="account-modal-foot"><CreditCard size={16} /><span>Para pagar, solicita la cuenta al personal de caja.</span></div>
+  </section></div>
+}
+
+function StatusPill({ status }: { status: string }) {
+  const labels: Record<string, string> = { pendiente: 'Recibido', preparando: 'En preparación', servido: 'Servido', pagado: 'Pagado', cancelado: 'Cancelado' }
+  return <span className={`status-pill status-${status}`}><span />{labels[status] ?? status}</span>
+}
+
+type AdminView = 'resumen' | 'menu' | 'mesas' | 'cuentas'
+
+function AdminApp({ email, onSignOut }: { email: string; onSignOut: () => void }) {
+  const [view, setView] = useState<AdminView>('resumen')
+  const [products, setProducts] = useState<Product[]>(() => readStore(DEMO_PRODUCTS_KEY, demoProducts))
+  const [tables, setTables] = useState<DiningTable[]>(() => readStore(DEMO_TABLES_KEY, demoTables))
+  const [orders, setOrders] = useState<AdminOrder[]>([])
+  const [orderItems, setOrderItems] = useState<Record<string, OrderItem[]>>({})
+  const [loading, setLoading] = useState(!isDemoMode)
+  const [editor, setEditor] = useState<Product | 'new' | null>(null)
+  const [tableName, setTableName] = useState('')
+  const [qrTable, setQrTable] = useState<DiningTable | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [toast, setToast] = useState('')
+
+  const reload = useCallback(async () => {
+    if (isDemoMode) {
+      setProducts(readStore(DEMO_PRODUCTS_KEY, demoProducts))
+      setTables(readStore(DEMO_TABLES_KEY, demoTables))
+      const demoOrders = readStore<(AdminOrder & { guest_token?: string; items?: OrderItem[] })[]>(DEMO_ORDERS_KEY, [])
+      setOrders(demoOrders)
+      setOrderItems(Object.fromEntries(demoOrders.map(order => [order.id, order.items ?? []])))
+      setLoading(false)
+      return
+    }
+    const [productResult, tableResult, orderResult, itemResult] = await Promise.all([
+      supabase!.from('products').select('*').order('sort_order').order('created_at', { ascending: false }),
+      supabase!.from('restaurant_tables').select('*').order('created_at'),
+      supabase!.from('orders').select('*').order('created_at', { ascending: false }),
+      supabase!.from('order_items').select('*'),
+    ])
+    if (productResult.data) setProducts(productResult.data as Product[])
+    if (tableResult.data) setTables(tableResult.data as DiningTable[])
+    if (orderResult.data) setOrders(orderResult.data as AdminOrder[])
+    if (itemResult.data) {
+      const grouped = (itemResult.data as (OrderItem & { order_id: string })[]).reduce<Record<string, OrderItem[]>>((all, item) => {
+        all[item.order_id] = [...(all[item.order_id] ?? []), item]
+        return all
+      }, {})
+      setOrderItems(grouped)
+    }
+    const firstError = productResult.error || tableResult.error || orderResult.error || itemResult.error
+    if (firstError) setToast('No se pudo actualizar toda la información. Revisa tu conexión.')
+    setLoading(false)
+  }, [])
+
+  useEffect(() => { void reload() }, [reload])
+  useEffect(() => {
+    if (view !== 'cuentas' && view !== 'resumen') return
+    const timer = window.setInterval(() => { void reload() }, 15000)
+    return () => window.clearInterval(timer)
+  }, [view, reload])
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(() => setToast(''), 3000)
+    return () => window.clearTimeout(timer)
+  }, [toast])
+
+  const openOrders = orders.filter(order => order.status !== 'pagado' && order.status !== 'cancelado')
+  const openBalance = openOrders.reduce((sum, order) => sum + Number(order.total), 0)
+  const saveProduct = async (values: Omit<Product, 'id'>, id?: string) => {
+    setSaving(true)
+    try {
+      if (isDemoMode) {
+        const current = readStore<Product[]>(DEMO_PRODUCTS_KEY, demoProducts)
+        const next: Product[] = id ? current.map(item => item.id === id ? { ...values, id } : item) : [{ ...values, id: crypto.randomUUID() }, ...current]
+        localStorage.setItem(DEMO_PRODUCTS_KEY, JSON.stringify(next))
+        setProducts(next)
+      } else if (id) {
+        const { error } = await supabase!.from('products').update(values).eq('id', id)
+        if (error) throw error
+        await reload()
+      } else {
+        const { error } = await supabase!.from('products').insert(values)
+        if (error) throw error
+        await reload()
+      }
+      setToast(id ? 'Plato actualizado.' : 'Plato agregado al menú.')
+      setEditor(null)
+    } catch { setToast('No se pudo guardar el plato. Intenta de nuevo.') }
+    finally { setSaving(false) }
+  }
+
+  const toggleProduct = async (product: Product) => {
+    const nextValue = !product.is_available
+    if (isDemoMode) {
+      const next = products.map(item => item.id === product.id ? { ...item, is_available: nextValue } : item)
+      setProducts(next)
+      localStorage.setItem(DEMO_PRODUCTS_KEY, JSON.stringify(next))
+    } else {
+      const { error } = await supabase!.from('products').update({ is_available: nextValue }).eq('id', product.id)
+      if (error) { setToast('No se pudo actualizar la disponibilidad.'); return }
+      await reload()
+    }
+    setToast(nextValue ? 'Plato disponible en el menú.' : 'Plato pausado del menú.')
+  }
+
+  const deleteProduct = async (product: Product) => {
+    if (!window.confirm(`¿Eliminar “${product.name}” del menú?`)) return
+    if (isDemoMode) {
+      const next = products.filter(item => item.id !== product.id)
+      setProducts(next)
+      localStorage.setItem(DEMO_PRODUCTS_KEY, JSON.stringify(next))
+    } else {
+      const { error } = await supabase!.from('products').delete().eq('id', product.id)
+      if (error) { setToast('No se pudo eliminar el plato.'); return }
+      await reload()
+    }
+    setToast('Plato eliminado del menú.')
+  }
+
+  const addTable = async (event: FormEvent) => {
+    event.preventDefault()
+    const name = tableName.trim()
+    if (!name) return
+    const slug = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-')
+    const code = `${slug}-${Math.random().toString(36).slice(2, 6)}`
+    setSaving(true)
+    try {
+      if (isDemoMode) {
+        const next = [...tables, { id: crypto.randomUUID(), name, code, is_active: true }]
+        localStorage.setItem(DEMO_TABLES_KEY, JSON.stringify(next))
+        setTables(next)
+      } else {
+        const { error } = await supabase!.from('restaurant_tables').insert({ name, code, is_active: true })
+        if (error) throw error
+        await reload()
+      }
+      setTableName('')
+      setToast('Mesa creada. Ya puedes imprimir su QR.')
+    } catch { setToast('No se pudo crear la mesa.') }
+    finally { setSaving(false) }
+  }
+
+  const toggleTable = async (table: DiningTable) => {
+    if (isDemoMode) {
+      const next = tables.map(item => item.id === table.id ? { ...item, is_active: !item.is_active } : item)
+      setTables(next)
+      localStorage.setItem(DEMO_TABLES_KEY, JSON.stringify(next))
+    } else {
+      const { error } = await supabase!.from('restaurant_tables').update({ is_active: !table.is_active }).eq('id', table.id)
+      if (error) { setToast('No se pudo actualizar la mesa.'); return }
+      await reload()
+    }
+  }
+
+  const markPaid = async (tableOrders: AdminOrder[]) => {
+    const ids = tableOrders.filter(order => order.status !== 'pagado' && order.status !== 'cancelado').map(order => order.id)
+    if (!ids.length) return
+    if (!window.confirm(`¿Marcar ${ids.length === 1 ? 'este pedido' : `estos ${ids.length} pedidos`} como pagado?`)) return
+    if (isDemoMode) {
+      const all = readStore<AdminOrder[]>(DEMO_ORDERS_KEY, [])
+      const next = all.map(order => ids.includes(order.id) ? { ...order, status: 'pagado' as const } : order)
+      localStorage.setItem(DEMO_ORDERS_KEY, JSON.stringify(next))
+      await reload()
+    } else {
+      const { error } = await supabase!.from('orders').update({ status: 'pagado' }).in('id', ids)
+      if (error) { setToast('No se pudo cerrar la cuenta.'); return }
+      await reload()
+    }
+    setToast('Cuenta marcada como pagada.')
+  }
+
+  const setOrderStatus = async (order: AdminOrder, status: AdminOrder['status']) => {
+    if (isDemoMode) {
+      const all = readStore<AdminOrder[]>(DEMO_ORDERS_KEY, [])
+      localStorage.setItem(DEMO_ORDERS_KEY, JSON.stringify(all.map(item => item.id === order.id ? { ...item, status } : item)))
+      await reload()
+    } else {
+      const { error } = await supabase!.from('orders').update({ status }).eq('id', order.id)
+      if (error) { setToast('No se pudo cambiar el estado del pedido.'); return }
+      await reload()
+    }
+  }
+
+  const navItems: { key: AdminView; icon: typeof LayoutDashboard; label: string }[] = [
+    { key: 'resumen', icon: LayoutDashboard, label: 'Resumen' },
+    { key: 'menu', icon: Utensils, label: 'Menú' },
+    { key: 'mesas', icon: QrCode, label: 'Mesas y QR' },
+    { key: 'cuentas', icon: ReceiptText, label: 'Cuentas' },
+  ]
+
+  return <div className="admin-layout">
+    <aside className="admin-sidebar">
+      <a className="brand admin-brand" href="/admin"><span className="brand-mark"><Utensils size={18} /></span><span className="brand-copy"><strong>la mesa</strong><small>GESTIÓN DE RESTAURANTE</small></span></a>
+      <div className="sidebar-caption">ADMINISTRACIÓN</div><nav className="admin-nav">{navItems.map(item => <button key={item.key} className={view === item.key ? 'active' : ''} onClick={() => setView(item.key)}><item.icon size={18} />{item.label}{item.key === 'cuentas' && openOrders.length ? <span className="nav-count">{openOrders.length}</span> : null}</button>)}</nav>
+      <div className="sidebar-help"><div className="help-icon"><CircleHelp size={18} /></div><strong>¿Necesitas ayuda?</strong><span>Configura tu menú y comparte los QR con tus mesas.</span><button onClick={() => setView('mesas')}>Ver mis códigos <ArrowRight size={14} /></button></div>
+      <div className="sidebar-user"><span className="user-avatar">{email.slice(0, 1).toUpperCase()}</span><span><strong>{email}</strong><small>Administrador de caja</small></span><button aria-label="Cerrar sesión" title="Cerrar sesión" onClick={onSignOut}><LogOut size={17} /></button></div>
+    </aside>
+    <main className="admin-main">
+      <header className="admin-topbar"><div><span className="eyebrow">LA MESA · ADMINISTRACIÓN</span><h1>{({ resumen: 'Resumen', menu: 'Tu menú', mesas: 'Mesas y códigos QR', cuentas: 'Cuentas de las mesas' })[view]}</h1></div><div className="admin-top-actions"><span className="today-label"><span className="status-dot" />Servicio activo</span><button className="icon-button notification-button" onClick={() => setView('cuentas')} aria-label="Ver cuentas"><Bell size={18} />{openOrders.length ? <i /> : null}</button><button className="admin-mobile-logout" onClick={onSignOut}><LogOut size={17} /></button></div></header>
+
+      {view === 'resumen' ? <DashboardView products={products} tables={tables} orderItems={orderItems} openBalance={openBalance} openOrders={openOrders} loading={loading} onView={setView} onPaid={markPaid} /> : null}
+      {view === 'menu' ? <MenuView products={products} loading={loading} onCreate={() => setEditor('new')} onEdit={product => setEditor(product)} onToggle={toggleProduct} onDelete={deleteProduct} /> : null}
+      {view === 'mesas' ? <TablesView tables={tables} tableName={tableName} setTableName={setTableName} addTable={addTable} saving={saving} onToggle={toggleTable} onShowQr={setQrTable} /> : null}
+      {view === 'cuentas' ? <AccountsView tables={tables} orders={orders} orderItems={orderItems} loading={loading} onPaid={markPaid} onStatus={setOrderStatus} /> : null}
+    </main>
+    {editor ? <ProductEditor initial={editor === 'new' ? null : editor} saving={saving} onClose={() => setEditor(null)} onSave={saveProduct} /> : null}
+    {qrTable ? <QrModal table={qrTable} onClose={() => setQrTable(null)} /> : null}
+    {toast ? <div className="toast admin-toast"><Check size={17} />{toast}</div> : null}
+  </div>
+}
+
+function DashboardView({ products, tables, orderItems, openBalance, openOrders, loading, onView, onPaid }: {
+  products: Product[]; tables: DiningTable[]; orderItems: Record<string, OrderItem[]>; openBalance: number; openOrders: AdminOrder[]; loading: boolean; onView: (view: AdminView) => void; onPaid: (orders: AdminOrder[]) => void
+}) {
+  const pending = openOrders.filter(order => order.status === 'pendiente').length
+  const served = openOrders.filter(order => order.status === 'servido').length
+  const activeTables = tables.filter(item => item.is_active).length
+  return <div className="admin-content">
+    <div className="welcome-banner"><div><span className="eyebrow">LUNES · TU RESTAURANTE</span><h2>Un vistazo a tu servicio <span>✦</span></h2><p>Revisa los pedidos activos y las cuentas abiertas de tus mesas.</p></div><div className="banner-illustration"><div className="banner-orbit orbit-a"/><div className="banner-orbit orbit-b"/><span>🍽️</span><i>✦</i><b>✳</b></div></div>
+    <section className="stat-grid"><StatCard label="Saldo por cobrar" value={money(openBalance)} note={`${openOrders.length} pedidos sin cerrar`} icon={CreditCard} tint="green" /><StatCard label="Pedidos por preparar" value={`${pending}`} note="Esperando en cocina" icon={ChefHat} tint="orange" /><StatCard label="Pedidos servidos" value={`${served}`} note="Listos para cobrar" icon={Check} tint="blue" /><StatCard label="Mesas activas" value={`${activeTables}`} note={`${tables.length} mesas registradas`} icon={Table2} tint="purple" /></section>
+    <div className="dashboard-columns"><section className="admin-panel recent-panel"><div className="panel-heading"><div><h3>Pedidos recientes</h3><p>Actividad de todas tus mesas</p></div><button className="link-button" onClick={() => onView('cuentas')}>Ver todas <ArrowRight size={15} /></button></div>{loading ? <LoadingLine /> : openOrders.length ? <div className="recent-list">{openOrders.slice(0, 5).map(order => <div className="recent-row" key={order.id}><span className={`order-round-icon order-${order.status}`}><ShoppingBag size={17} /></span><div className="recent-main"><strong>{tables.find(table => table.id === order.table_id)?.name ?? 'Mesa'}</strong><small>{(orderItems[order.id] ?? []).map(item => `${item.quantity}× ${item.product_name}`).join(', ') || 'Pedido recibido'}</small></div><StatusPill status={order.status} /><strong className="recent-total">{money(Number(order.total))}</strong><span className="recent-time">{new Date(order.created_at).toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' })}</span></div>)}</div> : <EmptyAdmin icon={ShoppingBag} title="Sin pedidos pendientes" text="Los nuevos pedidos aparecerán aquí." />}</section>
+      <section className="admin-panel quick-panel"><div className="panel-heading"><div><h3>Accesos rápidos</h3><p>Lo más importante, a mano</p></div><span className="quick-star">✦</span></div><button className="quick-action" onClick={() => onView('menu')}><span className="quick-icon quick-menu"><Utensils size={18} /></span><span><strong>Editar el menú</strong><small>{products.filter(item => item.is_available).length} platos disponibles</small></span><ArrowRight size={17} /></button><button className="quick-action" onClick={() => onView('mesas')}><span className="quick-icon quick-qr"><QrCode size={18} /></span><span><strong>Gestionar códigos QR</strong><small>{activeTables} mesas activas</small></span><ArrowRight size={17} /></button><button className="quick-action" onClick={() => onView('cuentas')}><span className="quick-icon quick-bills"><ReceiptText size={18} /></span><span><strong>Revisar cuentas</strong><small>{money(openBalance)} por cobrar</small></span><ArrowRight size={17} /></button></section></div>
+    <section className="admin-panel table-summary"><div className="panel-heading"><div><h3>Mesas con cuenta abierta</h3><p>Un resumen rápido de las mesas que necesitan atención.</p></div><button className="link-button" onClick={() => onView('cuentas')}>Ir a cuentas <ArrowRight size={15} /></button></div>{tables.filter(table => openOrders.some(order => order.table_id === table.id)).length ? <div className="summary-table-grid">{tables.filter(table => openOrders.some(order => order.table_id === table.id)).slice(0, 4).map(table => { const tableOrders = openOrders.filter(order => order.table_id === table.id); return <div className="summary-table-card" key={table.id}><div className="summary-table-top"><span className="table-avatar"><Table2 size={17} /></span><StatusPill status={tableOrders.some(order => order.status === 'pendiente') ? 'pendiente' : 'servido'} /></div><strong>{table.name}</strong><small>{tableOrders.length} {tableOrders.length === 1 ? 'pedido' : 'pedidos'}</small><div><span>Saldo</span><b>{money(tableOrders.reduce((sum, order) => sum + Number(order.total), 0))}</b></div><button onClick={() => onPaid(tableOrders)}>Cerrar cuenta <ArrowRight size={14} /></button></div> })}</div> : <EmptyAdmin icon={ReceiptText} title="Todas las cuentas están al día" text="Cuando alguien haga un pedido, aquí podrás ver su cuenta." />}</section>
+  </div>
+}
+
+function StatCard({ label, value, note, icon: Icon, tint }: { label: string; value: string; note: string; icon: typeof CreditCard; tint: string }) {
+  return <article className="stat-card"><div className={`stat-icon ${tint}`}><Icon size={18} /></div><span className="stat-label">{label}</span><strong className="stat-value">{value}</strong><small>{note}</small><span className="stat-deco">✳</span></article>
+}
+
+function MenuView({ products, loading, onCreate, onEdit, onToggle, onDelete }: { products: Product[]; loading: boolean; onCreate: () => void; onEdit: (product: Product) => void; onToggle: (product: Product) => void; onDelete: (product: Product) => void }) {
+  const categories = Array.from(new Set(products.map(item => item.category)))
+  const [activeCategory, setActiveCategory] = useState('Todas')
+  const shown = activeCategory === 'Todas' ? products : products.filter(item => item.category === activeCategory)
+  return <div className="admin-content"><div className="content-intro"><div><h2>Menú del restaurante</h2><p>Agrega platos, actualiza precios y decide qué está disponible.</p></div><button className="button button-primary" onClick={onCreate}><Plus size={17} /> Agregar plato</button></div>
+    <section className="admin-panel menu-admin-panel"><div className="admin-menu-toolbar"><div className="category-list">{['Todas', ...categories].map(name => <button key={name} className={`category-pill ${activeCategory === name ? 'selected' : ''}`} onClick={() => setActiveCategory(name)}>{name}</button>)}</div><span className="menu-count">{products.length} platos en el menú</span></div>
+      {loading ? <LoadingLine /> : shown.length ? <div className="admin-product-list">{shown.map(product => <article key={product.id} className={`admin-product-row ${!product.is_available ? 'paused' : ''}`}><div className="admin-product-thumb">{product.image_url ? <img src={product.image_url} alt="" onError={e => { e.currentTarget.style.display = 'none' }} /> : <Utensils size={20} />}</div><div className="admin-product-name"><strong>{product.name}</strong><small>{product.description}</small></div><span className="admin-category-label">{product.category}</span><strong className="admin-product-price">{money(Number(product.price))}</strong><span className={`availability ${product.is_available ? 'available' : ''}`}><i />{product.is_available ? 'Disponible' : 'Pausado'}</span><div className="row-actions"><button title="Editar plato" onClick={() => onEdit(product)}><Pencil size={16} /></button><button title={product.is_available ? 'Pausar plato' : 'Activar plato'} onClick={() => onToggle(product)}><Settings2 size={16} /></button><button title="Eliminar plato" onClick={() => onDelete(product)}><Trash2 size={16} /></button></div></article>)}</div> : <EmptyAdmin icon={Utensils} title="Aún no tienes platos" text="Agrega tu primer plato para comenzar a armar el menú." />}
+    </section><div className="menu-tip"><Sparkles size={17} /><span><strong>Un buen menú empieza con una buena descripción.</strong> Cuenta qué hace especial a cada plato para ayudar a tus clientes a elegir.</span></div>
+  </div>
+}
+
+function TablesView({ tables, tableName, setTableName, addTable, saving, onToggle, onShowQr }: {
+  tables: DiningTable[]; tableName: string; setTableName: (value: string) => void; addTable: (event: FormEvent) => void; saving: boolean; onToggle: (table: DiningTable) => void; onShowQr: (table: DiningTable) => void
+}) {
+  return <div className="admin-content"><div className="content-intro"><div><h2>Tus mesas, siempre conectadas</h2><p>Cada mesa tiene un QR propio que abre el menú y permite identificar los pedidos.</p></div></div>
+    <section className="admin-panel add-table-panel"><div className="add-table-icon"><QrCode size={21} /></div><div className="add-table-copy"><strong>Agregar una mesa</strong><small>Al crearla, generaremos su código QR automáticamente.</small></div><form onSubmit={addTable}><input value={tableName} onChange={e => setTableName(e.target.value)} placeholder="Ej. Patio 2" aria-label="Nombre de la mesa" required /><button className="button button-primary" disabled={saving}><Plus size={16} />Crear mesa</button></form></section>
+    <div className="table-section-label"><div><h3>Todas las mesas <span>{tables.length}</span></h3><p>Descarga e imprime un código para cada mesa.</p></div><span className="table-key"><QrCode size={15} /> Cada código abre su mesa</span></div>
+    {tables.length ? <div className="qr-grid">{tables.map(table => <article className={`qr-card ${!table.is_active ? 'inactive' : ''}`} key={table.id}><div className="qr-card-top"><span className="table-avatar"><Table2 size={17} /></span><span className={`availability ${table.is_active ? 'available' : ''}`}><i />{table.is_active ? 'Activa' : 'Pausada'}</span><button className="dots-button" title="Cambiar estado" onClick={() => onToggle(table)}><Settings2 size={17} /></button></div><div className="qr-illustration"><QRCodeSVG value={`${window.location.origin}/?mesa=${encodeURIComponent(table.code)}`} size={96} bgColor="#ffffff" fgColor="#342c24" level="M" /></div><h3>{table.name}</h3><span className="qr-table-code">/{table.code}</span><button className="button button-secondary qr-open-button" disabled={!table.is_active} onClick={() => onShowQr(table)}><QrCode size={15} /> Ver e imprimir QR</button></article>)}</div> : <section className="admin-panel"><EmptyAdmin icon={Table2} title="Todavía no has agregado mesas" text="Crea una mesa para generar un código QR y empezar a recibir pedidos." /></section>}
+    <div className="qr-hint"><span>✦</span><p><strong>Consejo:</strong> imprime los QR y colócalos sobre cada mesa. Los clientes podrán ver el menú sin instalar ninguna aplicación.</p></div>
+  </div>
+}
+
+function AccountsView({ tables, orders, orderItems, loading, onPaid, onStatus }: { tables: DiningTable[]; orders: AdminOrder[]; orderItems: Record<string, OrderItem[]>; loading: boolean; onPaid: (orders: AdminOrder[]) => void; onStatus: (order: AdminOrder, status: AdminOrder['status']) => void }) {
+  const [showClosed, setShowClosed] = useState(false)
+  const visibleOrders = orders.filter(order => showClosed ? order.status === 'pagado' || order.status === 'cancelado' : order.status !== 'pagado' && order.status !== 'cancelado')
+  const groups = tables.map(table => ({ table, orders: visibleOrders.filter(order => order.table_id === table.id) })).filter(item => item.orders.length)
+  const sumOpen = orders.filter(order => order.status !== 'pagado' && order.status !== 'cancelado').reduce((sum, order) => sum + Number(order.total), 0)
+  return <div className="admin-content"><div className="accounts-overview"><div><span className="eyebrow">CUENTAS EN TIEMPO REAL</span><h2>Todo claro, mesa por mesa.</h2><p>Revisa pedidos, actualiza su estado y cierra cada cuenta cuando hayan pagado.</p></div><div className="accounts-overview-total"><span>Saldo abierto</span><strong>{money(sumOpen)}</strong><small>Se actualiza automáticamente</small></div></div>
+    <div className="account-filter-row"><div className="category-list"><button className={`category-pill ${!showClosed ? 'selected' : ''}`} onClick={() => setShowClosed(false)}>Abiertas</button><button className={`category-pill ${showClosed ? 'selected' : ''}`} onClick={() => setShowClosed(true)}>Historial pagado</button></div><span className="live-indicator"><span className="status-dot" />Actualización cada 15 s</span></div>
+    {loading ? <section className="admin-panel"><LoadingLine /></section> : groups.length ? <div className="account-groups">{groups.map(({ table, orders: tableOrders }) => {
+      const due = tableOrders.filter(order => order.status !== 'pagado' && order.status !== 'cancelado').reduce((sum, order) => sum + Number(order.total), 0)
+      return <section className="admin-panel account-table-group" key={table.id}><div className="account-table-heading"><div className="account-table-name"><span className="table-avatar"><Table2 size={18} /></span><div><h3>{table.name}</h3><small>{tableOrders.length} {tableOrders.length === 1 ? 'pedido' : 'pedidos'} · {showClosed ? 'Historial pagado' : 'Cuenta abierta'}</small></div></div><div className="account-table-total"><small>{showClosed ? 'Total pagado' : 'Saldo de mesa'}</small><strong>{money(tableOrders.reduce((sum, order) => sum + Number(order.total), 0))}</strong>{!showClosed ? <button className="button button-primary small-button" disabled={!due} onClick={() => onPaid(tableOrders)}>Cerrar cuenta <Check size={14} /></button> : null}</div></div>
+        <div className="table-order-list">{tableOrders.map(order => <article className="table-order" key={order.id}><div className="table-order-head"><span className="order-reference">Pedido {order.id.slice(0, 6).toUpperCase()}</span><span className="order-date">{new Date(order.created_at).toLocaleString('es-BO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span><StatusPill status={order.status} /><strong>{money(Number(order.total))}</strong>{!showClosed ? <select className="order-status-select" aria-label="Estado del pedido" value={order.status} onChange={event => onStatus(order, event.target.value as AdminOrder['status'])}><option value="pendiente">Recibido</option><option value="preparando">En preparación</option><option value="servido">Servido</option><option value="pagado">Pagado</option><option value="cancelado">Cancelado</option></select> : null}</div><div className="table-order-items">{(orderItems[order.id] ?? []).map((item, index) => <span key={`${order.id}-${index}`}><b>{item.quantity}×</b> {item.product_name}</span>)}</div>{order.note ? <div className="table-order-note"><span>Nota de cocina:</span> {order.note}</div> : null}</article>)}</div>
+      </section>
+    })}</div> : <section className="admin-panel"><EmptyAdmin icon={showClosed ? BadgeCheck : ReceiptText} title={showClosed ? 'Aún no hay cuentas pagadas' : 'No hay cuentas abiertas'} text={showClosed ? 'Las cuentas que cierres aparecerán aquí.' : 'Los pedidos de tus clientes aparecerán aquí al instante.'} /></section>}
+  </div>
+}
+
+function ProductEditor({ initial, saving, onClose, onSave }: { initial: Product | null; saving: boolean; onClose: () => void; onSave: (values: Omit<Product, 'id'>, id?: string) => void }) {
+  const [name, setName] = useState(initial?.name ?? '')
+  const [description, setDescription] = useState(initial?.description ?? '')
+  const [price, setPrice] = useState(initial?.price?.toString() ?? '')
+  const [category, setCategory] = useState(initial?.category ?? 'Platos fuertes')
+  const [imageUrl, setImageUrl] = useState(initial?.image_url ?? '')
+  const [formError, setFormError] = useState('')
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    if (Number(price) < 0 || !Number.isFinite(Number(price))) { setFormError('Ingresa un precio válido.'); return }
+    onSave({ name: name.trim(), description: description.trim(), price: Number(price), category: category.trim(), image_url: imageUrl.trim() || null, is_available: initial?.is_available ?? true, sort_order: initial?.sort_order ?? 0 }, initial?.id)
+  }
+  return <div className="overlay centered" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}><section className="form-modal product-editor"><div className="modal-heading"><div className="modal-heading-icon"><Utensils size={19} /></div><div><span className="eyebrow">MENÚ DEL RESTAURANTE</span><h2>{initial ? 'Editar plato' : 'Agregar un plato'}</h2></div><button className="icon-button" onClick={onClose} aria-label="Cerrar"><X size={20} /></button></div><form className="editor-form" onSubmit={submit}><label>Nombre del plato<input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="Ej. Pasta cremosa" required maxLength={80} /></label><label>Descripción<textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="Ingredientes y qué lo hace especial" required maxLength={300} rows={3} /></label><div className="form-two-col"><label>Precio (Bs)<input type="number" min="0" step="0.5" value={price} onChange={e => setPrice(e.target.value)} placeholder="0.00" required /></label><label>Categoría<input value={category} onChange={e => setCategory(e.target.value)} placeholder="Platos fuertes" list="category-options" required /><datalist id="category-options"><option value="Entradas" /><option value="Platos fuertes" /><option value="Bebidas" /><option value="Postres" /></datalist></label></div><label>Imagen del plato <span className="optional-label">OPCIONAL</span><input type="url" value={imageUrl} onChange={e => setImageUrl(e.target.value)} placeholder="https://..." /></label><p className="field-help">Pega un enlace directo a la foto del plato.</p>{formError ? <p className="form-error">{formError}</p> : null}<div className="modal-actions"><button className="button button-secondary" type="button" onClick={onClose}>Cancelar</button><button className="button button-primary" disabled={saving}>{saving ? 'Guardando…' : initial ? 'Guardar cambios' : 'Agregar al menú'} <ArrowRight size={15} /></button></div></form></section></div>
+}
+
+function QrModal({ table, onClose }: { table: DiningTable; onClose: () => void }) {
+  const value = `${window.location.origin}/?mesa=${encodeURIComponent(table.code)}`
+  return <div className="overlay centered print-overlay" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}><section className="qr-modal"><button className="icon-button qr-modal-close no-print" onClick={onClose} aria-label="Cerrar"><X size={20} /></button><div className="brand-mark qr-modal-brand"><Utensils size={19} /></div><span className="eyebrow">LA MESA · MENÚ DIGITAL</span><h2>{table.name}</h2><p>Escanea para ver el menú<br />y pedir desde tu mesa.</p><div className="qr-modal-code"><QRCodeSVG value={value} size={232} bgColor="#ffffff" fgColor="#342c24" level="H" includeMargin /></div><div className="qr-modal-url">{value}</div><div className="qr-modal-actions no-print"><button className="button button-secondary" onClick={() => navigator.clipboard.writeText(value).then(() => window.alert('Enlace copiado.'))}>Copiar enlace</button><button className="button button-primary" onClick={() => window.print()}><QrCode size={16} /> Imprimir este QR</button></div><small className="qr-print-footer">Un buen momento empieza en la mesa.</small></section></div>
+}
+
+function LoadingLine() { return <div className="admin-loading"><span className="spinner" /> Cargando información…</div> }
+function EmptyAdmin({ icon: Icon, title, text }: { icon: typeof ShoppingBag; title: string; text: string }) { return <div className="empty-admin"><span><Icon size={23} /></span><strong>{title}</strong><p>{text}</p></div> }
+
+export default App
+
+
