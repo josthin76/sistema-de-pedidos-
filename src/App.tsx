@@ -121,7 +121,7 @@ function AdminLogin({ onDemo, onBack }: { onDemo: () => void; onBack: () => void
   return <main className="login-page">
     <button className="back-link" onClick={onBack}><ArrowLeft size={17} /> Volver al menú</button>
     <section className="login-card">
-      <div className="brand-mark large"><Utensils size={23} /></div>
+      <RestaurantEmblem size="large" />
       <span className="eyebrow">MESA LISTA · CAJA</span>
       <h1>Hola de nuevo</h1>
       <p>Ingresa para administrar el menú y revisar las cuentas de tus mesas.</p>
@@ -241,7 +241,7 @@ function CustomerApp({ onAdmin }: { onAdmin: () => void }) {
   return <div className="customer-app">
     <header className="site-header">
       <a className="brand" href="/" onClick={e => { e.preventDefault(); window.history.pushState({}, '', '/'); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>
-        <span className="brand-mark"><Utensils size={19} /></span><span className="brand-copy"><strong>la mesa</strong><small>COCINA DE TEMPORADA</small></span>
+        <RestaurantEmblem /><span className="brand-copy"><strong>la mesa</strong><small>TRINIDAD · 18 DE NOVIEMBRE</small></span>
       </a>
       <nav className="header-nav"><a href="#menu">El menú</a><a href="#nosotros">Nuestra cocina</a></nav>
       <div className="header-actions">
@@ -277,7 +277,7 @@ function CustomerApp({ onAdmin }: { onAdmin: () => void }) {
       </>}
     </main>
 
-    <footer className="site-footer"><a className="brand footer-brand" href="#"><span className="brand-mark"><Utensils size={17} /></span><span className="brand-copy"><strong>la mesa</strong><small>COCINA DE TEMPORADA</small></span></a><span>Un buen momento empieza en la mesa.</span><button onClick={onAdmin}>Acceso de caja <ArrowRight size={14} /></button></footer>
+    <footer className="site-footer"><a className="brand footer-brand" href="#"><RestaurantEmblem size="small" /><span className="brand-copy"><strong>la mesa</strong><small>TRINIDAD · 18 DE NOVIEMBRE</small></span></a><span>Un buen momento empieza en la mesa.</span><button onClick={onAdmin}>Acceso de caja <ArrowRight size={14} /></button></footer>
 
     {cartCount > 0 && !cartOpen ? <button className="floating-cart" onClick={() => setCartOpen(true)}><span className="floating-cart-icon"><ShoppingCart size={19} /><b>{cartCount}</b></span><span>Ver mi pedido</span><strong>{money(total)}</strong><ArrowRight size={17} /></button> : null}
     {cartOpen ? <div className="overlay" onMouseDown={e => { if (e.target === e.currentTarget) setCartOpen(false) }}><aside className="side-drawer">
@@ -300,6 +300,10 @@ function AccountModal({ table, orders, onClose }: { table: DiningTable | null; o
     {orders.length ? <><div className="account-open-total"><span>Saldo pendiente</span><strong>{money(total)}</strong><small>El equipo de caja te ayudará con el pago.</small></div><div className="account-orders">{orders.map(order => <article className="account-order" key={order.id}><div className="account-order-top"><span>Pedido · {new Date(order.created_at).toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' })}</span><StatusPill status={order.status} /></div><div className="account-order-items">{order.items.map((item, index) => <div key={`${order.id}-${index}`}><span>{item.quantity} × {item.product_name}</span><strong>{money(item.subtotal)}</strong></div>)}</div>{order.note ? <p className="order-note"><span>Nota:</span> {order.note}</p> : null}<div className="account-order-total"><span>Total del pedido</span><strong>{money(Number(order.total))}</strong></div></article>)}</div></> : <div className="empty-account"><span><FileText size={24} /></span><h3>Aún no tienes pedidos</h3><p>Cuando envíes tu primer pedido, aquí podrás ver los platos y el total de tu cuenta.</p></div>}
     <div className="account-modal-foot"><CreditCard size={16} /><span>Para pagar, solicita la cuenta al personal de caja.</span></div>
   </section></div>
+}
+
+function RestaurantEmblem({ size = 'normal' }: { size?: 'normal' | 'small' | 'large' }) {
+  return <img className={`restaurant-emblem restaurant-emblem-${size}`} src="/trinidad-18-noviembre.webp" alt="Escudo de Trinidad, 18 de Noviembre" />
 }
 
 function StatusPill({ status }: { status: string }) {
@@ -491,7 +495,7 @@ function AdminApp({ email, onSignOut }: { email: string; onSignOut: () => void }
 
   return <div className="admin-layout">
     <aside className="admin-sidebar">
-      <a className="brand admin-brand" href="/admin"><span className="brand-mark"><Utensils size={18} /></span><span className="brand-copy"><strong>la mesa</strong><small>GESTIÓN DE RESTAURANTE</small></span></a>
+      <a className="brand admin-brand" href="/admin"><RestaurantEmblem /><span className="brand-copy"><strong>la mesa</strong><small>TRINIDAD · ADMINISTRACIÓN</small></span></a>
       <div className="sidebar-caption">ADMINISTRACIÓN</div><nav className="admin-nav">{navItems.map(item => <button key={item.key} className={view === item.key ? 'active' : ''} onClick={() => setView(item.key)}><item.icon size={18} />{item.label}{item.key === 'cuentas' && openOrders.length ? <span className="nav-count">{openOrders.length}</span> : null}</button>)}</nav>
       <div className="sidebar-help"><div className="help-icon"><CircleHelp size={18} /></div><strong>¿Necesitas ayuda?</strong><span>Configura tu menú y comparte los QR con tus mesas.</span><button onClick={() => setView('mesas')}>Ver mis códigos <ArrowRight size={14} /></button></div>
       <div className="sidebar-user"><span className="user-avatar">{email.slice(0, 1).toUpperCase()}</span><span><strong>{email}</strong><small>Administrador de caja</small></span><button aria-label="Cerrar sesión" title="Cerrar sesión" onClick={onSignOut}><LogOut size={17} /></button></div>
@@ -584,7 +588,7 @@ function ProductEditor({ initial, saving, onClose, onSave }: { initial: Product 
 
 function QrModal({ table, onClose }: { table: DiningTable; onClose: () => void }) {
   const value = `${window.location.origin}/?mesa=${encodeURIComponent(table.code)}`
-  return <div className="overlay centered print-overlay" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}><section className="qr-modal"><button className="icon-button qr-modal-close no-print" onClick={onClose} aria-label="Cerrar"><X size={20} /></button><div className="brand-mark qr-modal-brand"><Utensils size={19} /></div><span className="eyebrow">LA MESA · MENÚ DIGITAL</span><h2>{table.name}</h2><p>Escanea para ver el menú<br />y pedir desde tu mesa.</p><div className="qr-modal-code"><QRCodeSVG value={value} size={232} bgColor="#ffffff" fgColor="#342c24" level="H" includeMargin /></div><div className="qr-modal-url">{value}</div><div className="qr-modal-actions no-print"><button className="button button-secondary" onClick={() => navigator.clipboard.writeText(value).then(() => window.alert('Enlace copiado.'))}>Copiar enlace</button><button className="button button-primary" onClick={() => window.print()}><QrCode size={16} /> Imprimir este QR</button></div><small className="qr-print-footer">Un buen momento empieza en la mesa.</small></section></div>
+  return <div className="overlay centered print-overlay" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}><section className="qr-modal"><button className="icon-button qr-modal-close no-print" onClick={onClose} aria-label="Cerrar"><X size={20} /></button><RestaurantEmblem /><span className="eyebrow">TRINIDAD · MENÚ DIGITAL</span><h2>{table.name}</h2><p>Escanea para ver el menú<br />y pedir desde tu mesa.</p><div className="qr-modal-code"><QRCodeSVG value={value} size={232} bgColor="#ffffff" fgColor="#005126" level="H" includeMargin /></div><div className="qr-modal-url">{value}</div><div className="qr-modal-actions no-print"><button className="button button-secondary" onClick={() => navigator.clipboard.writeText(value).then(() => window.alert('Enlace copiado.'))}>Copiar enlace</button><button className="button button-primary" onClick={() => window.print()}><QrCode size={16} /> Imprimir este QR</button></div><small className="qr-print-footer">Un buen momento empieza en la mesa.</small></section></div>
 }
 
 function LoadingLine() { return <div className="admin-loading"><span className="spinner" /> Cargando información…</div> }
