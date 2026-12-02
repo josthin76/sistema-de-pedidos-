@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
-import { QRCodeSVG } from 'qrcode.react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
   ArrowDownLeft, ArrowLeft, ArrowRight, BadgeCheck, Bell, Check, ChefHat,
   CircleHelp, Clock3, CreditCard, FileText, LayoutDashboard, Leaf, LogOut,
-  ImagePlus, Minus, Moon, Pencil, Plus, QrCode, ReceiptText, Search, Settings2,
+  ImagePlus, Menu as MenuIcon, Minus, Moon, Pencil, Plus, QrCode, ReceiptText, Search, Settings2,
   ShoppingBag, ShoppingCart, Sparkles, Store, Sun, Table2, Trash2, Utensils, X,
   Upload,
 } from 'lucide-react'
@@ -19,6 +18,8 @@ const DEMO_ORDERS_KEY = 'mesa-lista-demo-orders'
 const DEMO_RESTAURANT_KEY = 'mesa-lista-demo-restaurant'
 const DISH_IMAGES_BUCKET = 'dish-images'
 const THEME_STORAGE_KEY = 'mesa-lista-theme'
+const QRCodeSVG = lazy(() => import('qrcode.react').then(module => ({ default: module.QRCodeSVG })))
+const RESTAURANT_PROFILE_FIELDS = 'restaurant_name,location_label,logo_url,hero_eyebrow,hero_title,hero_description,hero_cta_text,hero_image_url,hero_image_caption,hero_image_detail,hero_badge_top,hero_badge_bottom,hero_meta_title,hero_meta_detail,hero_open_label,menu_eyebrow,menu_title,menu_description,prep_title,prep_description,about_eyebrow,about_title,about_text,about_caption,gallery_urls,highlights,footer_text'
 const DEFAULT_RESTAURANT_PROFILE: RestaurantProfile = {
   restaurant_name: 'la mesa',
   location_label: 'TRINIDAD · 18 DE NOVIEMBRE',
@@ -271,8 +272,8 @@ function CustomerApp({ onAdmin, darkMode, onToggleTheme }: { onAdmin: () => void
       }
       const [tableResult, productResult, profileResult] = await Promise.all([
         requestedTable ? supabase!.from('restaurant_tables').select('id,name,code,is_active').eq('code', requestedTable).eq('is_active', true).maybeSingle() : Promise.resolve({ data: null, error: null }),
-        supabase!.from('products').select('*').eq('is_available', true).order('sort_order'),
-        supabase!.from('restaurant_profile').select('*').eq('id', true).maybeSingle(),
+        supabase!.from('products').select('id,name,description,price,category,image_url,is_available,sort_order').eq('is_available', true).order('sort_order'),
+        supabase!.from('restaurant_profile').select(RESTAURANT_PROFILE_FIELDS).eq('id', true).maybeSingle(),
       ])
       if (tableResult.error || productResult.error) setMenuError('No pudimos cargar el menú. Intenta actualizar la página.')
       setTable(tableResult.data as DiningTable | null)
@@ -295,10 +296,10 @@ function CustomerApp({ onAdmin, darkMode, onToggleTheme }: { onAdmin: () => void
   }, [toast])
 
   const categories = useMemo(() => ['Todo', ...Array.from(new Set(products.map(item => item.category)))], [products])
-  const filtered = products.filter(item => (category === 'Todo' || item.category === category) && `${item.name} ${item.description}`.toLowerCase().includes(search.toLowerCase()))
+  const filtered = useMemo(() => products.filter(item => (category === 'Todo' || item.category === category) && `${item.name} ${item.description}`.toLowerCase().includes(search.toLowerCase())), [products, category, search])
   const cartCount = Object.values(cart).reduce((sum, count) => sum + count, 0)
-  const cartItems = products.filter(item => cart[item.id]).map(item => ({ ...item, quantity: cart[item.id] }))
-  const total = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
+  const cartItems = useMemo(() => products.filter(item => cart[item.id]).map(item => ({ ...item, quantity: cart[item.id] })), [products, cart])
+  const total = useMemo(() => cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0), [cartItems])
   const changeQuantity = (id: string, diff: number) => setCart(prev => {
     const next = { ...prev, [id]: Math.max(0, (prev[id] ?? 0) + diff) }
     if (!next[id]) delete next[id]
@@ -356,21 +357,21 @@ function CustomerApp({ onAdmin, darkMode, onToggleTheme }: { onAdmin: () => void
             <a className="button button-dark" href="#menu">{restaurantProfile.hero_cta_text} <ArrowDownLeft size={16} /></a>
             <div className="hero-meta"><div className="avatars"><span>👨🏻‍🍳</span><span>🌿</span><span>🍋</span></div><div><strong>{restaurantProfile.hero_meta_title}</strong><small>{restaurantProfile.hero_meta_detail}</small></div><span className="meta-divider" /><div className="open-pill"><span className="status-dot" />{restaurantProfile.hero_open_label}</div></div>
           </div>
-          <div className="hero-art"><div className="hero-photo">{restaurantProfile.hero_image_url ? <img src={restaurantProfile.hero_image_url} alt={`Imagen de ${restaurantProfile.restaurant_name}`} /> : <div className="hero-photo-empty"><ImagePlus size={30} /><span>Agrega la foto principal en Administración → Restaurante</span></div>}<div className="photo-label"><span className="photo-label-icon">✦</span><span><strong>{restaurantProfile.hero_image_caption}</strong><small>{restaurantProfile.hero_image_detail}</small></span></div></div><div className="hero-sticker"><span>{restaurantProfile.hero_badge_top}</span><strong>&</strong><span>{restaurantProfile.hero_badge_bottom}</span><i>✳</i></div><span className="art-spark spark-one">✳</span><span className="art-spark spark-two">✦</span></div>
+          <div className="hero-art"><div className="hero-photo">{restaurantProfile.hero_image_url ? <img src={restaurantProfile.hero_image_url} alt={`Imagen de ${restaurantProfile.restaurant_name}`} fetchPriority="high" decoding="async" /> : <div className="hero-photo-empty"><ImagePlus size={30} /><span>Agrega la foto principal en Administración → Restaurante</span></div>}<div className="photo-label"><span className="photo-label-icon">✦</span><span><strong>{restaurantProfile.hero_image_caption}</strong><small>{restaurantProfile.hero_image_detail}</small></span></div></div><div className="hero-sticker"><span>{restaurantProfile.hero_badge_top}</span><strong>&</strong><span>{restaurantProfile.hero_badge_bottom}</span><i>✳</i></div><span className="art-spark spark-one">✳</span><span className="art-spark spark-two">✦</span></div>
         </section>
 
         <section id="menu" className="menu-section">
           <div className="section-heading"><div><span className="eyebrow">{restaurantProfile.menu_eyebrow}</span><h2>{restaurantProfile.menu_title}</h2><p>{restaurantProfile.menu_description}</p></div><div className="menu-heading-note"><Clock3 size={17} /><span><strong>{restaurantProfile.prep_title}</strong><small>{restaurantProfile.prep_description}</small></span></div></div>
           <div className="menu-toolbar"><div className="category-list">{categories.map(name => <button key={name} className={`category-pill ${category === name ? 'selected' : ''}`} onClick={() => setCategory(name)}>{name}</button>)}</div><label className="search-field"><Search size={17} /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar en el menú" /></label></div>
           {menuLoading ? <div className="loading-state"><span className="spinner" /> Cargando menú…</div> : menuError ? <div className="empty-state"><CircleHelp size={22} /><p>{menuError}</p></div> : filtered.length === 0 ? <div className="empty-state"><Search size={22} /><p>No encontramos platos con esa búsqueda.</p></div> : <div className="product-grid">{filtered.map((item, index) => <article className="product-card" key={item.id}>
-            <div className="product-image"><img src={item.image_url || ''} alt={item.name} loading="lazy" onError={e => { e.currentTarget.style.display = 'none' }} /><span className="image-fallback">{['🍝', '🥗', '🍕', '🥤'][index % 4]}</span><span className="product-category">{item.category}</span><button className="add-product" disabled={!table} onClick={() => changeQuantity(item.id, 1)} aria-label={table ? `Agregar ${item.name}` : 'Escanea el QR de tu mesa para pedir'}><Plus size={20} /></button></div>
+            <div className="product-image"><img src={item.image_url || ''} alt={item.name} loading="lazy" decoding="async" onError={e => { e.currentTarget.style.display = 'none' }} /><span className="image-fallback">{['🍝', '🥗', '🍕', '🥤'][index % 4]}</span><span className="product-category">{item.category}</span><button className="add-product" disabled={!table} onClick={() => changeQuantity(item.id, 1)} aria-label={table ? `Agregar ${item.name}` : 'Escanea el QR de tu mesa para pedir'}><Plus size={20} /></button></div>
             <div className="product-info"><div className="product-title-row"><h3>{item.name}</h3><strong>{money(item.price)}</strong></div><p>{item.description}</p>{cart[item.id] ? <div className="inline-quantity"><button onClick={() => changeQuantity(item.id, -1)} aria-label="Quitar uno"><Minus size={14} /></button><b>{cart[item.id]} en tu pedido</b><button onClick={() => changeQuantity(item.id, 1)} aria-label="Agregar uno"><Plus size={14} /></button></div> : <button className="text-add" disabled={!table} onClick={() => changeQuantity(item.id, 1)}>{table ? 'Agregar al pedido' : 'Escanea el QR para pedir'} <Plus size={14} /></button>}</div>
           </article>)}</div>}
         </section>
 
         <section id="nosotros" className="restaurant-story">
           <div className="restaurant-story-copy"><span className="eyebrow"><ChefHat size={14} /> {restaurantProfile.about_eyebrow}</span><h2>{restaurantProfile.about_title}</h2><p>{restaurantProfile.about_text}</p><div className="restaurant-story-note"><Leaf size={17} /><span>{restaurantProfile.about_caption}</span></div></div>
-          <div className="restaurant-gallery">{restaurantProfile.gallery_urls.length ? <div className="restaurant-gallery-grid">{restaurantProfile.gallery_urls.slice(0, 6).map((url, index) => <figure className="restaurant-gallery-card" key={`${url}-${index}`}><img src={url} alt={`Foto de nuestro restaurante ${index + 1}`} loading="lazy" /></figure>)}</div> : <div className="restaurant-gallery-empty"><Store size={28} /><strong>Un espacio para tu restaurante</strong><span>Agrega fotos desde Administración → Restaurante.</span></div>}</div>
+          <div className="restaurant-gallery">{restaurantProfile.gallery_urls.length ? <div className="restaurant-gallery-grid">{restaurantProfile.gallery_urls.slice(0, 6).map((url, index) => <figure className="restaurant-gallery-card" key={`${url}-${index}`}><img src={url} alt={`Foto de nuestro restaurante ${index + 1}`} loading="lazy" decoding="async" /></figure>)}</div> : <div className="restaurant-gallery-empty"><Store size={28} /><strong>Un espacio para tu restaurante</strong><span>Agrega fotos desde Administración → Restaurante.</span></div>}</div>
         </section>
         <section className="values-strip">{restaurantProfile.highlights.map((item, index) => { const Icon = [Leaf, ChefHat, BadgeCheck][index] ?? Leaf; return <div className="value-item" key={`${item.title}-${index}`}><span className="value-icon"><Icon size={20} /></span><div><strong>{item.title}</strong><small>{item.detail}</small></div></div> })}</section>
     </main>
@@ -413,6 +414,9 @@ type AdminView = 'resumen' | 'menu' | 'restaurante' | 'mesas' | 'cuentas'
 
 function AdminApp({ email, onSignOut, darkMode, onToggleTheme }: { email: string; onSignOut: () => void; darkMode: boolean; onToggleTheme: () => void }) {
   const [view, setView] = useState<AdminView>('resumen')
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const menuToggleRef = useRef<HTMLButtonElement>(null)
+  const sidebarCloseRef = useRef<HTMLButtonElement>(null)
   const [products, setProducts] = useState<Product[]>(() => readStore(DEMO_PRODUCTS_KEY, demoProducts))
   const [tables, setTables] = useState<DiningTable[]>(() => readStore(DEMO_TABLES_KEY, demoTables))
   const [restaurantProfile, setRestaurantProfile] = useState<RestaurantProfile>(() => normalizeRestaurantProfile(readStore(DEMO_RESTAURANT_KEY, DEFAULT_RESTAURANT_PROFILE)))
@@ -436,28 +440,45 @@ function AdminApp({ email, onSignOut, darkMode, onToggleTheme }: { email: string
       setLoading(false)
       return
     }
-    const [productResult, tableResult, orderResult, itemResult] = await Promise.all([
-      supabase!.from('products').select('*').order('sort_order').order('created_at', { ascending: false }),
-      supabase!.from('restaurant_tables').select('*').order('created_at'),
-      supabase!.from('orders').select('*').order('created_at', { ascending: false }),
-      supabase!.from('order_items').select('*'),
+    const [productResult, tableResult, orderResult] = await Promise.all([
+      supabase!.from('products').select('id,name,description,price,category,image_url,is_available,sort_order').order('sort_order').order('created_at', { ascending: false }),
+      supabase!.from('restaurant_tables').select('id,name,code,is_active,created_at').order('created_at'),
+      supabase!.from('orders').select('id,table_id,status,total,note,created_at').order('created_at', { ascending: false }),
     ])
+    const orderIds = (orderResult.data ?? []).map(order => order.id)
+    const itemResult = orderIds.length
+      ? await supabase!.from('order_items').select('id,order_id,product_id,product_name,unit_price,quantity,subtotal,created_at').in('order_id', orderIds)
+      : null
     if (productResult.data) setProducts(productResult.data as Product[])
     if (tableResult.data) setTables(tableResult.data as DiningTable[])
     if (orderResult.data) setOrders(orderResult.data as AdminOrder[])
-    if (itemResult.data) {
-      const grouped = (itemResult.data as (OrderItem & { order_id: string })[]).reduce<Record<string, OrderItem[]>>((all, item) => {
-        all[item.order_id] = [...(all[item.order_id] ?? []), item]
+    {
+      const grouped = ((itemResult?.data ?? []) as (OrderItem & { order_id: string })[]).reduce<Record<string, OrderItem[]>>((all, item) => {
+        const orderItems = all[item.order_id] ?? (all[item.order_id] = [])
+        orderItems.push(item)
         return all
       }, {})
       setOrderItems(grouped)
     }
-    const firstError = productResult.error || tableResult.error || orderResult.error || itemResult.error
+    const firstError = productResult.error || tableResult.error || orderResult.error || itemResult?.error
     if (firstError) setToast('No se pudo actualizar toda la información. Revisa tu conexión.')
     setLoading(false)
   }, [])
 
   useEffect(() => { void reload() }, [reload])
+  useEffect(() => {
+    if (!mobileNavOpen) return
+    const previousOverflow = document.body.style.overflow
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setMobileNavOpen(false) }
+    document.body.style.overflow = 'hidden'
+    window.addEventListener('keydown', closeOnEscape)
+    sidebarCloseRef.current?.focus()
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.removeEventListener('keydown', closeOnEscape)
+      menuToggleRef.current?.focus()
+    }
+  }, [mobileNavOpen])
   useEffect(() => {
     if (view !== 'restaurante') return
     let active = true
@@ -468,7 +489,7 @@ function AdminApp({ email, onSignOut, darkMode, onToggleTheme }: { email: string
         if (active) setRestaurantLoading(false)
         return
       }
-      const { data, error } = await supabase!.from('restaurant_profile').select('*').eq('id', true).maybeSingle()
+      const { data, error } = await supabase!.from('restaurant_profile').select(RESTAURANT_PROFILE_FIELDS).eq('id', true).maybeSingle()
       if (!active) return
       if (error) setToast('No se pudo cargar esta sección. Ejecuta el supabase/schema.sql actualizado en el SQL Editor.')
       else if (data) setRestaurantProfile(normalizeRestaurantProfile(data as Partial<RestaurantProfile>))
@@ -697,15 +718,16 @@ function AdminApp({ email, onSignOut, darkMode, onToggleTheme }: { email: string
     { key: 'cuentas', icon: ReceiptText, label: 'Cuentas' },
   ]
 
-  return <div className="admin-layout">
-    <aside className="admin-sidebar">
-      <a className="brand admin-brand" href="/admin"><RestaurantEmblem /><span className="brand-copy"><strong>la mesa</strong><small>TRINIDAD · ADMINISTRACIÓN</small></span></a>
-      <div className="sidebar-caption">ADMINISTRACIÓN</div><nav className="admin-nav">{navItems.map(item => <button key={item.key} className={view === item.key ? 'active' : ''} title={item.label} aria-label={item.label} aria-current={view === item.key ? 'page' : undefined} onClick={() => setView(item.key)}><item.icon size={18} />{item.label}{item.key === 'cuentas' && openOrders.length ? <span className="nav-count">{openOrders.length}</span> : null}</button>)}</nav>
-      <div className="sidebar-help"><div className="help-icon"><CircleHelp size={18} /></div><strong>¿Necesitas ayuda?</strong><span>Configura tu menú y comparte los QR con tus mesas.</span><button onClick={() => setView('mesas')}>Ver mis códigos <ArrowRight size={14} /></button></div>
+  return <div className={`admin-layout ${mobileNavOpen ? 'mobile-nav-open' : ''}`}>
+    {mobileNavOpen ? <button className="admin-sidebar-backdrop" aria-label="Cerrar menú de administración" onClick={() => setMobileNavOpen(false)} /> : null}
+    <aside className={`admin-sidebar ${mobileNavOpen ? 'is-open' : ''}`} id="admin-navigation">
+      <div className="admin-sidebar-heading"><a className="brand admin-brand" href="/admin"><RestaurantEmblem /><span className="brand-copy"><strong>la mesa</strong><small>TRINIDAD · ADMINISTRACIÓN</small></span></a><button ref={sidebarCloseRef} type="button" className="icon-button admin-sidebar-close" onClick={() => setMobileNavOpen(false)} aria-label="Cerrar menú"><X size={19} /></button></div>
+      <div className="sidebar-caption">ADMINISTRACIÓN</div><nav className="admin-nav">{navItems.map(item => <button key={item.key} className={view === item.key ? 'active' : ''} title={item.label} aria-label={item.label} aria-current={view === item.key ? 'page' : undefined} onClick={() => { setView(item.key); setMobileNavOpen(false) }}><item.icon size={18} />{item.label}{item.key === 'cuentas' && openOrders.length ? <span className="nav-count">{openOrders.length}</span> : null}</button>)}</nav>
+      <div className="sidebar-help"><div className="help-icon"><CircleHelp size={18} /></div><strong>¿Necesitas ayuda?</strong><span>Configura tu menú y comparte los QR con tus mesas.</span><button onClick={() => { setView('mesas'); setMobileNavOpen(false) }}>Ver mis códigos <ArrowRight size={14} /></button></div>
       <div className="sidebar-user"><span className="user-avatar">{email.slice(0, 1).toUpperCase()}</span><span><strong>{email}</strong><small>Administrador de caja</small></span><button aria-label="Cerrar sesión" title="Cerrar sesión" onClick={onSignOut}><LogOut size={17} /></button></div>
     </aside>
     <main className="admin-main">
-      <header className="admin-topbar"><div><span className="eyebrow">LA MESA · ADMINISTRACIÓN</span><h1>{({ resumen: 'Resumen', menu: 'Tu menú', restaurante: 'Nuestra cocina', mesas: 'Mesas y códigos QR', cuentas: 'Cuentas de las mesas' })[view]}</h1></div><div className="admin-top-actions"><span className="today-label"><span className="status-dot" />Servicio activo</span><ThemeToggle darkMode={darkMode} onToggle={onToggleTheme} /><button className="icon-button notification-button" onClick={() => setView('cuentas')} aria-label="Ver cuentas"><Bell size={18} />{openOrders.length ? <i /> : null}</button><button className="admin-mobile-logout" onClick={onSignOut}><LogOut size={17} /></button></div></header>
+      <header className="admin-topbar"><div className="admin-topbar-title"><button ref={menuToggleRef} type="button" className="icon-button admin-mobile-menu-toggle" aria-label="Abrir menú de administración" aria-expanded={mobileNavOpen} aria-controls="admin-navigation" onClick={() => setMobileNavOpen(true)}><MenuIcon size={19} /></button><div><span className="eyebrow">LA MESA · ADMINISTRACIÓN</span><h1>{({ resumen: 'Resumen', menu: 'Tu menú', restaurante: 'Nuestra cocina', mesas: 'Mesas y códigos QR', cuentas: 'Cuentas de las mesas' })[view]}</h1></div></div><div className="admin-top-actions"><span className="today-label"><span className="status-dot" />Servicio activo</span><ThemeToggle darkMode={darkMode} onToggle={onToggleTheme} /><button className="icon-button notification-button" onClick={() => { setView('cuentas'); setMobileNavOpen(false) }} aria-label="Ver cuentas"><Bell size={18} />{openOrders.length ? <i /> : null}</button></div></header>
 
       {view === 'resumen' ? <DashboardView products={products} tables={tables} orderItems={orderItems} openBalance={openBalance} openOrders={openOrders} loading={loading} onView={setView} onPaid={markPaid} /> : null}
       {view === 'menu' ? <MenuView products={products} loading={loading} onCreate={() => setEditor('new')} onEdit={product => setEditor(product)} onToggle={toggleProduct} onDelete={deleteProduct} /> : null}
@@ -755,7 +777,7 @@ function TablesView({ tables, tableName, setTableName, addTable, saving, onToggl
   return <div className="admin-content"><div className="content-intro"><div><h2>Tus mesas, siempre conectadas</h2><p>Cada mesa tiene un QR propio que abre el menú y permite identificar los pedidos.</p></div></div>
     <section className="admin-panel add-table-panel"><div className="add-table-icon"><QrCode size={21} /></div><div className="add-table-copy"><strong>Agregar una mesa</strong><small>Al crearla, generaremos su código QR automáticamente.</small></div><form onSubmit={addTable}><input value={tableName} onChange={e => setTableName(e.target.value)} placeholder="Ej. Patio 2" aria-label="Nombre de la mesa" required /><button className="button button-primary" disabled={saving}><Plus size={16} />Crear mesa</button></form></section>
     <div className="table-section-label"><div><h3>Todas las mesas <span>{tables.length}</span></h3><p>Descarga e imprime un código para cada mesa.</p></div><span className="table-key"><QrCode size={15} /> Cada código abre su mesa</span></div>
-    {tables.length ? <div className="qr-grid">{tables.map(table => <article className={`qr-card ${!table.is_active ? 'inactive' : ''}`} key={table.id}><div className="qr-card-top"><span className="table-avatar"><Table2 size={17} /></span><span className={`availability ${table.is_active ? 'available' : ''}`}><i />{table.is_active ? 'Activa' : 'Pausada'}</span><button className="dots-button" title="Cambiar estado" onClick={() => onToggle(table)}><Settings2 size={17} /></button></div><div className="qr-illustration"><QRCodeSVG value={`${window.location.origin}/?mesa=${encodeURIComponent(table.code)}`} size={96} bgColor="#ffffff" fgColor="#342c24" level="M" /></div><h3>{table.name}</h3><span className="qr-table-code">/{table.code}</span><button className="button button-secondary qr-open-button" disabled={!table.is_active} onClick={() => onShowQr(table)}><QrCode size={15} /> Ver e imprimir QR</button></article>)}</div> : <section className="admin-panel"><EmptyAdmin icon={Table2} title="Todavía no has agregado mesas" text="Crea una mesa para generar un código QR y empezar a recibir pedidos." /></section>}
+    {tables.length ? <div className="qr-grid">{tables.map(table => <article className={`qr-card ${!table.is_active ? 'inactive' : ''}`} key={table.id}><div className="qr-card-top"><span className="table-avatar"><Table2 size={17} /></span><span className={`availability ${table.is_active ? 'available' : ''}`}><i />{table.is_active ? 'Activa' : 'Pausada'}</span><button className="dots-button" title="Cambiar estado" onClick={() => onToggle(table)}><Settings2 size={17} /></button></div><div className="qr-illustration"><Suspense fallback={<span className="qr-loading"><span className="spinner" /></span>}><QRCodeSVG value={`${window.location.origin}/?mesa=${encodeURIComponent(table.code)}`} size={96} bgColor="#ffffff" fgColor="#342c24" level="M" /></Suspense></div><h3>{table.name}</h3><span className="qr-table-code">/{table.code}</span><button className="button button-secondary qr-open-button" disabled={!table.is_active} onClick={() => onShowQr(table)}><QrCode size={15} /> Ver e imprimir QR</button></article>)}</div> : <section className="admin-panel"><EmptyAdmin icon={Table2} title="Todavía no has agregado mesas" text="Crea una mesa para generar un código QR y empezar a recibir pedidos." /></section>}
     <div className="qr-hint"><span>✦</span><p><strong>Consejo:</strong> imprime los QR y colócalos sobre cada mesa. Los clientes podrán ver el menú sin instalar ninguna aplicación.</p></div>
   </div>
 }
@@ -935,7 +957,7 @@ function ProductEditor({ initial, saving, onClose, onSave }: { initial: Product 
 
 function QrModal({ table, onClose }: { table: DiningTable; onClose: () => void }) {
   const value = `${window.location.origin}/?mesa=${encodeURIComponent(table.code)}`
-  return <div className="overlay centered print-overlay" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}><section className="qr-modal"><button className="icon-button qr-modal-close no-print" onClick={onClose} aria-label="Cerrar"><X size={20} /></button><RestaurantEmblem /><span className="eyebrow">TRINIDAD · MENÚ DIGITAL</span><h2>{table.name}</h2><p>Escanea para ver el menú<br />y pedir desde tu mesa.</p><div className="qr-modal-code"><QRCodeSVG value={value} size={232} bgColor="#ffffff" fgColor="#005126" level="H" includeMargin /></div><div className="qr-modal-url">{value}</div><div className="qr-modal-actions no-print"><button className="button button-secondary" onClick={() => navigator.clipboard.writeText(value).then(() => window.alert('Enlace copiado.'))}>Copiar enlace</button><button className="button button-primary" onClick={() => window.print()}><QrCode size={16} /> Imprimir este QR</button></div><small className="qr-print-footer">Un buen momento empieza en la mesa.</small></section></div>
+  return <div className="overlay centered print-overlay" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}><section className="qr-modal"><button className="icon-button qr-modal-close no-print" onClick={onClose} aria-label="Cerrar"><X size={20} /></button><RestaurantEmblem /><span className="eyebrow">TRINIDAD · MENÚ DIGITAL</span><h2>{table.name}</h2><p>Escanea para ver el menú<br />y pedir desde tu mesa.</p><div className="qr-modal-code"><Suspense fallback={<span className="qr-loading"><span className="spinner" /></span>}><QRCodeSVG value={value} size={232} bgColor="#ffffff" fgColor="#005126" level="H" includeMargin /></Suspense></div><div className="qr-modal-url">{value}</div><div className="qr-modal-actions no-print"><button className="button button-secondary" onClick={() => navigator.clipboard.writeText(value).then(() => window.alert('Enlace copiado.'))}>Copiar enlace</button><button className="button button-primary" onClick={() => window.print()}><QrCode size={16} /> Imprimir este QR</button></div><small className="qr-print-footer">Un buen momento empieza en la mesa.</small></section></div>
 }
 
 function LoadingLine() { return <div className="admin-loading"><span className="spinner" /> Cargando información…</div> }

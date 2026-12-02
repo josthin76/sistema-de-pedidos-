@@ -259,7 +259,9 @@ a { color: inherit; text-decoration: none; }
 /* Admin dashboard */
 .admin-layout { min-height: 100vh; display: flex; background: #f6f7f5; color: #343831; }
 .admin-sidebar { width: 242px; min-height: 100vh; flex: 0 0 242px; padding: 24px 15px 17px; display: flex; flex-direction: column; border-right: 1px solid #e9ece6; background: #fffefa; }
-.admin-brand { padding: 0 9px 24px; border-bottom: 1px solid #efeee8; }
+.admin-sidebar-heading { padding-bottom: 24px; border-bottom: 1px solid #efeee8; }
+.admin-brand { flex: 1; padding: 0 9px; border: 0; }
+.admin-sidebar-close, .admin-mobile-menu-toggle { display: none; }
 .admin-brand .brand-mark { width: 35px; height: 35px; border-radius: 12px; }
 .admin-brand .restaurant-emblem { width: 39px; height: 48px; }
 .admin-brand .brand-copy strong { font-size: 18px; }
@@ -285,6 +287,9 @@ a { color: inherit; text-decoration: none; }
 .sidebar-user button:hover, .admin-mobile-logout:hover { color: #b65a4d; background: #f9eeeb; }
 .admin-main { min-width: 0; flex: 1; }
 .admin-topbar { min-height: 91px; padding: 17px 36px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #e9ece6; background: #fffefa; }
+.admin-topbar-title { min-width: 0; display: flex; align-items: center; gap: 12px; }
+.admin-topbar-title > div { min-width: 0; }
+.admin-topbar-title h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .admin-topbar .eyebrow { color: #9a9c8f; font-size: 8px; }
 .admin-topbar h1 { margin: 5px 0 0; color: #33372f; font: 700 23px var(--serif); }
 .admin-top-actions { display: flex; align-items: center; gap: 14px; }
@@ -571,6 +576,7 @@ a { color: inherit; text-decoration: none; }
 :root[data-theme='dark'] .menu-section,
 :root[data-theme='dark'] .site-footer,
 :root[data-theme='dark'] .admin-brand,
+:root[data-theme='dark'] .admin-sidebar-heading,
 :root[data-theme='dark'] .admin-topbar,
 :root[data-theme='dark'] .sidebar-user,
 :root[data-theme='dark'] .admin-menu-toolbar,
@@ -803,7 +809,18 @@ a { color: inherit; text-decoration: none; }
 @media (max-width: 900px) {
   .header-nav { display: none; }
   .site-header { gap: 12px; }
-  .admin-sidebar { width: 196px; flex-basis: 196px; }
+  .admin-layout { display: block; }
+  .admin-main { width: 100%; min-width: 0; }
+  .admin-sidebar { width: min(86vw, 320px); height: 100vh; height: 100dvh; min-height: 0; max-height: 100dvh; padding: max(18px, env(safe-area-inset-top)) 15px max(17px, env(safe-area-inset-bottom)); position: fixed; z-index: 61; inset: 0 auto 0 0; overflow-x: hidden; overflow-y: auto; flex: 0 0 auto; visibility: hidden; transform: translateX(-105%); transition: transform .22s ease, visibility 0s linear .22s; box-shadow: 12px 0 35px rgba(20, 30, 22, .16); }
+  .admin-sidebar.is-open { visibility: visible; transform: translateX(0); transition-delay: 0s; }
+  .admin-sidebar-heading { padding: 2px 4px 18px; display: flex; align-items: center; gap: 10px; }
+  .admin-brand { min-width: 0; padding: 0; }
+  .admin-sidebar-close { display: grid; flex: 0 0 auto; }
+  .admin-nav button { min-height: 46px; }
+  .admin-sidebar-backdrop { padding: 0; position: fixed; z-index: 60; inset: 0; border: 0; background: rgba(17, 23, 18, .55); backdrop-filter: blur(2px); animation: fadeIn .16s ease-out; }
+  .admin-mobile-menu-toggle { display: grid; flex: 0 0 auto; }
+  .admin-mobile-logout { display: none; }
+  .admin-topbar-title { flex: 1; }
   .admin-content { padding-left: 18px; padding-right: 18px; }
   .admin-topbar { padding-left: 20px; padding-right: 20px; }
 }
@@ -879,23 +896,14 @@ a { color: inherit; text-decoration: none; }
   .side-drawer { width: min(100%, 420px); padding: 19px 18px; }
   .overlay.centered { padding: 12px; }
   .account-modal, .form-modal { padding: 18px; max-height: 94vh; }
-  .admin-layout { display: block; }
-  .admin-sidebar { width: 100%; min-height: auto; height: 67px; padding: 0 14px; flex-direction: row; align-items: center; border-right: 0; border-bottom: 1px solid #e9ece6; }
-  .admin-brand { padding: 0; border: 0; }
-  .admin-brand .brand-mark { width: 31px; height: 31px; }
-  .admin-brand .restaurant-emblem { width: 30px; height: 37px; }
-  .sidebar-caption, .sidebar-help, .sidebar-user { display: none; }
-  .admin-nav { margin-left: auto; display: flex; gap: 2px; }
-  .admin-nav button { width: 38px; min-height: 38px; padding: 0; justify-content: center; position: relative; border-radius: 10px; font-size: 0; gap: 0; }
-  .admin-nav button svg { width: 17px; }
-  .nav-count { min-width: 15px; height: 15px; padding: 0 3px; position: absolute; top: 0; right: 0; border: 1px solid white; font-size: 7px; }
-  .admin-topbar { min-height: 72px; padding: 11px 17px; }
-  .admin-topbar h1 { font-size: 19px; }
+  .admin-topbar { min-height: 72px; padding: 11px 17px; gap: 8px; }
+  .admin-topbar-title { gap: 9px; }
+  .admin-topbar-title h1 { max-width: 50vw; font-size: 19px; }
+  .admin-mobile-menu-toggle, .admin-sidebar-close { width: 34px; height: 34px; }
   .admin-topbar .eyebrow { font-size: 7px; }
   .today-label { display: none; }
   .admin-top-actions { gap: 7px; }
-  .notification-button, .admin-mobile-logout { width: 31px; height: 31px; }
-  .admin-mobile-logout { display: grid; }
+  .notification-button { width: 31px; height: 31px; }
   .admin-content { padding: 16px 14px 35px; }
   .welcome-banner { min-height: 125px; padding: 17px; }
   .welcome-banner h2 { max-width: 260px; font-size: 20px; }
@@ -982,9 +990,8 @@ a { color: inherit; text-decoration: none; }
   .product-grid { gap: 8px; }
   .product-title-row h3 { font-size: 12px; }
   .product-info > p { font-size: 8px; }
-  .admin-nav button { width: 34px; }
-  .admin-brand .brand-copy small { max-width: 90px; font-size: 6px; }
-  .admin-brand .restaurant-emblem { width: 28px; height: 35px; }
+  .admin-topbar-title h1 { max-width: 43vw; font-size: 17px; }
+  .admin-sidebar .brand-copy small { max-width: 150px; font-size: 7px; }
   .recent-row { gap: 5px; }
   .recent-main small { max-width: 92px; }
   .recent-total { min-width: 52px; font-size: 8px; }
@@ -996,8 +1003,7 @@ a { color: inherit; text-decoration: none; }
   .header-actions { gap: 4px; }
   .cart-icon-button { width: 29px; height: 29px; }
   .admin-entry { width: 29px; height: 29px; }
-  .admin-nav button { width: 31px; }
-  .admin-brand .brand-copy small { display: none; }
+  .admin-topbar-title h1 { max-width: 37vw; font-size: 16px; }
   .product-info { padding-left: 8px; padding-right: 8px; }
   .add-product { width: 28px; height: 28px; }
 }
@@ -1009,4 +1015,7 @@ a { color: inherit; text-decoration: none; }
   .qr-modal-code svg { width: 64mm; height: 64mm; }
   .qr-modal h2 { font-size: 28pt; }
   .no-print { display: none !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
