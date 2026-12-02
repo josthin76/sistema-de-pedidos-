@@ -24,6 +24,16 @@ create table if not exists public.restaurant_tables (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.restaurant_profile (
+  id boolean primary key default true check (id),
+  about_text text not null default '' check (char_length(about_text) <= 3000),
+  gallery_urls text[] not null default '{}'::text[],
+  updated_at timestamptz not null default now()
+);
+
+insert into public.restaurant_profile (id) values (true)
+on conflict (id) do nothing;
+
 -- La cuenta se crea en Supabase Auth y se habilita aquí de forma explícita.
 -- No se concede acceso directo de lectura o escritura a esta tabla.
 create table if not exists public.staff_members (
@@ -76,12 +86,16 @@ create trigger products_set_updated_at before update on public.products
 drop trigger if exists orders_set_updated_at on public.orders;
 create trigger orders_set_updated_at before update on public.orders
   for each row execute function public.set_updated_at();
+drop trigger if exists restaurant_profile_set_updated_at on public.restaurant_profile;
+create trigger restaurant_profile_set_updated_at before update on public.restaurant_profile
+  for each row execute function public.set_updated_at();
 
 alter table public.products enable row level security;
 alter table public.restaurant_tables enable row level security;
 alter table public.orders enable row level security;
 alter table public.order_items enable row level security;
 alter table public.staff_members enable row level security;
+alter table public.restaurant_profile enable row level security;
 
 create or replace function public.is_staff()
 returns boolean
@@ -112,6 +126,13 @@ drop policy if exists "Authenticated staff can manage tables" on public.restaura
 create policy "Authenticated staff can manage tables"
   on public.restaurant_tables for all to authenticated using (public.is_staff()) with check (public.is_staff());
 
+drop policy if exists "Public can read restaurant profile" on public.restaurant_profile;
+create policy "Public can read restaurant profile"
+  on public.restaurant_profile for select to anon using (true);
+drop policy if exists "Authenticated staff can manage restaurant profile" on public.restaurant_profile;
+create policy "Authenticated staff can manage restaurant profile"
+  on public.restaurant_profile for all to authenticated using (public.is_staff()) with check (public.is_staff());
+
 drop policy if exists "Authenticated staff can read orders" on public.orders;
 create policy "Authenticated staff can read orders"
   on public.orders for select to authenticated using (public.is_staff());
@@ -124,7 +145,9 @@ create policy "Authenticated staff can read order items"
   on public.order_items for select to authenticated using (public.is_staff());
 
 grant select on public.products, public.restaurant_tables to anon;
+grant select on public.restaurant_profile to anon;
 grant select, insert, update, delete on public.products, public.restaurant_tables to authenticated;
+grant select, insert, update, delete on public.restaurant_profile to authenticated;
 grant select on public.orders, public.order_items to authenticated;
 grant update (status, updated_at) on public.orders to authenticated;
 

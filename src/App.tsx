@@ -5,19 +5,21 @@ import {
   ArrowDownLeft, ArrowLeft, ArrowRight, BadgeCheck, Bell, Check, ChefHat,
   CircleHelp, Clock3, CreditCard, FileText, LayoutDashboard, Leaf, LogOut,
   ImagePlus, Minus, Moon, Pencil, Plus, QrCode, ReceiptText, Search, Settings2,
-  ShoppingBag, ShoppingCart, Sparkles, Sun, Table2, Trash2, Utensils, X,
+  ShoppingBag, ShoppingCart, Sparkles, Store, Sun, Table2, Trash2, Utensils, X,
   Upload,
 } from 'lucide-react'
 import { demoProducts, demoTables } from './lib/demo'
 import { isDemoMode, supabase } from './lib/supabase'
-import type { AdminOrder, DiningTable, GuestOrder, OrderItem, Product } from './lib/types'
+import type { AdminOrder, DiningTable, GuestOrder, OrderItem, Product, RestaurantProfile } from './lib/types'
 
 const money = (amount: number) => new Intl.NumberFormat('es-BO', { style: 'currency', currency: 'BOB', maximumFractionDigits: 2 }).format(amount)
 const DEMO_PRODUCTS_KEY = 'mesa-lista-demo-products'
 const DEMO_TABLES_KEY = 'mesa-lista-demo-tables'
 const DEMO_ORDERS_KEY = 'mesa-lista-demo-orders'
+const DEMO_RESTAURANT_KEY = 'mesa-lista-demo-restaurant'
 const DISH_IMAGES_BUCKET = 'dish-images'
 const THEME_STORAGE_KEY = 'mesa-lista-theme'
+const EMPTY_RESTAURANT_PROFILE: RestaurantProfile = { about_text: '', gallery_urls: [] }
 
 function getInitialDarkMode() {
   try {
@@ -184,6 +186,7 @@ function CustomerApp({ onAdmin, darkMode, onToggleTheme }: { onAdmin: () => void
   const query = new URLSearchParams(window.location.search)
   const requestedTable = query.get('mesa')?.toLowerCase() ?? ''
   const [products, setProducts] = useState<Product[]>(() => isDemoMode ? readStore(DEMO_PRODUCTS_KEY, demoProducts) : [])
+  const [restaurantProfile, setRestaurantProfile] = useState<RestaurantProfile>(() => isDemoMode ? readStore(DEMO_RESTAURANT_KEY, EMPTY_RESTAURANT_PROFILE) : EMPTY_RESTAURANT_PROFILE)
   const [table, setTable] = useState<DiningTable | null>(null)
   const [menuLoading, setMenuLoading] = useState(!isDemoMode)
   const [menuError, setMenuError] = useState('')
@@ -216,17 +219,22 @@ function CustomerApp({ onAdmin, darkMode, onToggleTheme }: { onAdmin: () => void
         const found = tables.find(item => item.code === (requestedTable || 'mesa-01') && item.is_active)
         setTable(found ?? (requestedTable ? null : tables[0] ?? null))
         setProducts(readStore(DEMO_PRODUCTS_KEY, demoProducts).filter(item => item.is_available))
+        setRestaurantProfile(readStore(DEMO_RESTAURANT_KEY, EMPTY_RESTAURANT_PROFILE))
         setMenuLoading(false)
         return
       }
-      if (!requestedTable) { setMenuLoading(false); return }
-      const [tableResult, productResult] = await Promise.all([
-        supabase!.from('restaurant_tables').select('id,name,code,is_active').eq('code', requestedTable).eq('is_active', true).maybeSingle(),
+      const [tableResult, productResult, profileResult] = await Promise.all([
+        requestedTable ? supabase!.from('restaurant_tables').select('id,name,code,is_active').eq('code', requestedTable).eq('is_active', true).maybeSingle() : Promise.resolve({ data: null, error: null }),
         supabase!.from('products').select('*').eq('is_available', true).order('sort_order'),
+        supabase!.from('restaurant_profile').select('about_text,gallery_urls').eq('id', true).maybeSingle(),
       ])
       if (tableResult.error || productResult.error) setMenuError('No pudimos cargar el menú. Intenta actualizar la página.')
-      setTable(tableResult.data)
+      setTable(tableResult.data as DiningTable | null)
       setProducts(productResult.data ?? [])
+      if (profileResult.data) setRestaurantProfile({
+        about_text: profileResult.data.about_text ?? '',
+        gallery_urls: Array.isArray(profileResult.data.gallery_urls) ? profileResult.data.gallery_urls : [],
+      })
       setMenuLoading(false)
     }
     void load()
@@ -297,7 +305,7 @@ function CustomerApp({ onAdmin, darkMode, onToggleTheme }: { onAdmin: () => void
     </header>
 
     <main>
-      {!table ? <section className="no-table"><div className="no-table-icon"><QrCode size={28} /></div><span className="eyebrow">BIENVENIDO A LA MESA</span><h1>Escanea el código QR de tu mesa</h1><p>El código te llevará al menú correcto para que hagas tu pedido y consultes la cuenta desde tu teléfono.</p><button className="button button-primary" onClick={onAdmin}>Acceso de caja <ArrowRight size={16} /></button></section> : <>
+      {!table ? <section className="table-prompt"><QrCode size={18} /><span>{requestedTable ? 'Esta mesa no está disponible. Escanea el QR de una mesa activa para hacer tu pedido.' : 'Explora el menú. Para enviar un pedido, escanea el código QR de tu mesa.'}</span></section> : null}
         <section className="hero">
           <div className="hero-copy"><span className="eyebrow"><Leaf size={14} /> BUENOS INGREDIENTES, BUENOS MOMENTOS</span>
             <h1>Una buena comida<br />empieza <em>aquí.</em></h1>
@@ -312,13 +320,16 @@ function CustomerApp({ onAdmin, darkMode, onToggleTheme }: { onAdmin: () => void
           <div className="section-heading"><div><span className="eyebrow">HECHO AL MOMENTO</span><h2>Encuentra tu favorito</h2><p>Elige algo rico. Nosotros nos encargamos del resto.</p></div><div className="menu-heading-note"><Clock3 size={17} /><span><strong>Preparado al pedir</strong><small>Tiempo estimado: 20–30 min</small></span></div></div>
           <div className="menu-toolbar"><div className="category-list">{categories.map(name => <button key={name} className={`category-pill ${category === name ? 'selected' : ''}`} onClick={() => setCategory(name)}>{name}</button>)}</div><label className="search-field"><Search size={17} /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar en el menú" /></label></div>
           {menuLoading ? <div className="loading-state"><span className="spinner" /> Cargando menú…</div> : menuError ? <div className="empty-state"><CircleHelp size={22} /><p>{menuError}</p></div> : filtered.length === 0 ? <div className="empty-state"><Search size={22} /><p>No encontramos platos con esa búsqueda.</p></div> : <div className="product-grid">{filtered.map((item, index) => <article className="product-card" key={item.id}>
-            <div className="product-image"><img src={item.image_url || ''} alt={item.name} loading="lazy" onError={e => { e.currentTarget.style.display = 'none' }} /><span className="image-fallback">{['🍝', '🥗', '🍕', '🥤'][index % 4]}</span><span className="product-category">{item.category}</span><button className="add-product" onClick={() => changeQuantity(item.id, 1)} aria-label={`Agregar ${item.name}`}><Plus size={20} /></button></div>
-            <div className="product-info"><div className="product-title-row"><h3>{item.name}</h3><strong>{money(item.price)}</strong></div><p>{item.description}</p>{cart[item.id] ? <div className="inline-quantity"><button onClick={() => changeQuantity(item.id, -1)} aria-label="Quitar uno"><Minus size={14} /></button><b>{cart[item.id]} en tu pedido</b><button onClick={() => changeQuantity(item.id, 1)} aria-label="Agregar uno"><Plus size={14} /></button></div> : <button className="text-add" onClick={() => changeQuantity(item.id, 1)}>Agregar al pedido <Plus size={14} /></button>}</div>
+            <div className="product-image"><img src={item.image_url || ''} alt={item.name} loading="lazy" onError={e => { e.currentTarget.style.display = 'none' }} /><span className="image-fallback">{['🍝', '🥗', '🍕', '🥤'][index % 4]}</span><span className="product-category">{item.category}</span><button className="add-product" disabled={!table} onClick={() => changeQuantity(item.id, 1)} aria-label={table ? `Agregar ${item.name}` : 'Escanea el QR de tu mesa para pedir'}><Plus size={20} /></button></div>
+            <div className="product-info"><div className="product-title-row"><h3>{item.name}</h3><strong>{money(item.price)}</strong></div><p>{item.description}</p>{cart[item.id] ? <div className="inline-quantity"><button onClick={() => changeQuantity(item.id, -1)} aria-label="Quitar uno"><Minus size={14} /></button><b>{cart[item.id]} en tu pedido</b><button onClick={() => changeQuantity(item.id, 1)} aria-label="Agregar uno"><Plus size={14} /></button></div> : <button className="text-add" disabled={!table} onClick={() => changeQuantity(item.id, 1)}>{table ? 'Agregar al pedido' : 'Escanea el QR para pedir'} <Plus size={14} /></button>}</div>
           </article>)}</div>}
         </section>
 
-        <section id="nosotros" className="values-strip"><div className="value-item"><span className="value-icon"><Leaf size={20} /></span><div><strong>Ingredientes frescos</strong><small>Elegidos cada día</small></div></div><div className="value-item"><span className="value-icon"><ChefHat size={20} /></span><div><strong>Cocina con cariño</strong><small>Hecho al momento</small></div></div><div className="value-item"><span className="value-icon"><BadgeCheck size={20} /></span><div><strong>Compra sin sorpresas</strong><small>Tu cuenta siempre visible</small></div></div></section>
-      </>}
+        <section id="nosotros" className="restaurant-story">
+          <div className="restaurant-story-copy"><span className="eyebrow"><ChefHat size={14} /> NUESTRA COCINA</span><h2>Acerca de nuestra cocina</h2><p>{restaurantProfile.about_text || 'Pronto compartiremos aquí la historia, los sabores y los momentos que hacen especial a nuestro restaurante.'}</p><div className="restaurant-story-note"><Leaf size={17} /><span>Preparado para disfrutar en la mesa.</span></div></div>
+          <div className="restaurant-gallery">{restaurantProfile.gallery_urls.length ? <div className="restaurant-gallery-grid">{restaurantProfile.gallery_urls.slice(0, 6).map((url, index) => <figure className="restaurant-gallery-card" key={`${url}-${index}`}><img src={url} alt={`Foto de nuestro restaurante ${index + 1}`} loading="lazy" /></figure>)}</div> : <div className="restaurant-gallery-empty"><Store size={28} /><strong>Un espacio para tu restaurante</strong><span>Agrega fotos desde Administración → Restaurante.</span></div>}</div>
+        </section>
+        <section className="values-strip"><div className="value-item"><span className="value-icon"><Leaf size={20} /></span><div><strong>Ingredientes frescos</strong><small>Elegidos cada día</small></div></div><div className="value-item"><span className="value-icon"><ChefHat size={20} /></span><div><strong>Cocina con cariño</strong><small>Hecho al momento</small></div></div><div className="value-item"><span className="value-icon"><BadgeCheck size={20} /></span><div><strong>Compra sin sorpresas</strong><small>Tu cuenta siempre visible</small></div></div></section>
     </main>
 
     <footer className="site-footer"><a className="brand footer-brand" href="#"><RestaurantEmblem size="small" /><span className="brand-copy"><strong>la mesa</strong><small>TRINIDAD · 18 DE NOVIEMBRE</small></span></a><span>Un buen momento empieza en la mesa.</span><button onClick={onAdmin}>Acceso de caja <ArrowRight size={14} /></button></footer>
@@ -355,12 +366,14 @@ function StatusPill({ status }: { status: string }) {
   return <span className={`status-pill status-${status}`}><span />{labels[status] ?? status}</span>
 }
 
-type AdminView = 'resumen' | 'menu' | 'mesas' | 'cuentas'
+type AdminView = 'resumen' | 'menu' | 'restaurante' | 'mesas' | 'cuentas'
 
 function AdminApp({ email, onSignOut, darkMode, onToggleTheme }: { email: string; onSignOut: () => void; darkMode: boolean; onToggleTheme: () => void }) {
   const [view, setView] = useState<AdminView>('resumen')
   const [products, setProducts] = useState<Product[]>(() => readStore(DEMO_PRODUCTS_KEY, demoProducts))
   const [tables, setTables] = useState<DiningTable[]>(() => readStore(DEMO_TABLES_KEY, demoTables))
+  const [restaurantProfile, setRestaurantProfile] = useState<RestaurantProfile>(() => readStore(DEMO_RESTAURANT_KEY, EMPTY_RESTAURANT_PROFILE))
+  const [restaurantLoading, setRestaurantLoading] = useState(false)
   const [orders, setOrders] = useState<AdminOrder[]>([])
   const [orderItems, setOrderItems] = useState<Record<string, OrderItem[]>>({})
   const [loading, setLoading] = useState(!isDemoMode)
@@ -402,6 +415,28 @@ function AdminApp({ email, onSignOut, darkMode, onToggleTheme }: { email: string
   }, [])
 
   useEffect(() => { void reload() }, [reload])
+  useEffect(() => {
+    if (view !== 'restaurante') return
+    let active = true
+    const loadProfile = async () => {
+      setRestaurantLoading(true)
+      if (isDemoMode) {
+        if (active) setRestaurantProfile(readStore(DEMO_RESTAURANT_KEY, EMPTY_RESTAURANT_PROFILE))
+        if (active) setRestaurantLoading(false)
+        return
+      }
+      const { data, error } = await supabase!.from('restaurant_profile').select('about_text,gallery_urls').eq('id', true).maybeSingle()
+      if (!active) return
+      if (error) setToast('No se pudo cargar esta sección. Ejecuta el supabase/schema.sql actualizado en el SQL Editor.')
+      else if (data) setRestaurantProfile({
+        about_text: data.about_text ?? '',
+        gallery_urls: Array.isArray(data.gallery_urls) ? data.gallery_urls : [],
+      })
+      setRestaurantLoading(false)
+    }
+    void loadProfile()
+    return () => { active = false }
+  }, [view])
   useEffect(() => {
     if (view !== 'cuentas' && view !== 'resumen') return
     const timer = window.setInterval(() => { void reload() }, 15000)
@@ -466,6 +501,49 @@ function AdminApp({ email, onSignOut, darkMode, onToggleTheme }: { email: string
       setToast(quotaError ? 'El almacenamiento local está lleno. Activa Supabase para guardar más fotos.' : error instanceof Error ? error.message : 'No se pudo guardar el plato. Intenta de nuevo.')
     }
     finally { setSaving(false) }
+  }
+
+  const saveRestaurant = async (values: RestaurantProfile, imageFiles: File[]) => {
+    setSaving(true)
+    const uploadedPaths: string[] = []
+    try {
+      let galleryUrls = [...values.gallery_urls]
+      if (isDemoMode) {
+        const uploadedUrls = await Promise.all(imageFiles.map(file => fileAsDataUrl(file)))
+        galleryUrls = [...galleryUrls, ...uploadedUrls]
+        const next = { about_text: values.about_text.trim(), gallery_urls: galleryUrls }
+        localStorage.setItem(DEMO_RESTAURANT_KEY, JSON.stringify(next))
+        setRestaurantProfile(next)
+      } else {
+        const uploadedUrls: string[] = []
+        for (const file of imageFiles) {
+          const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg'
+          const path = `restaurant/${crypto.randomUUID()}.${extension}`
+          const { error: uploadError } = await supabase!.storage.from(DISH_IMAGES_BUCKET).upload(path, file, {
+            cacheControl: '3600', contentType: file.type, upsert: false,
+          })
+          if (uploadError) throw new Error('No se pudo subir una foto. Revisa el depósito dish-images en Supabase.')
+          uploadedPaths.push(path)
+          uploadedUrls.push(supabase!.storage.from(DISH_IMAGES_BUCKET).getPublicUrl(path).data.publicUrl)
+        }
+        galleryUrls = [...galleryUrls, ...uploadedUrls]
+        const next = { about_text: values.about_text.trim(), gallery_urls: galleryUrls }
+        const { error } = await supabase!.from('restaurant_profile').upsert({ id: true, ...next }, { onConflict: 'id' })
+        if (error) throw new Error('No se pudo guardar. Ejecuta el supabase/schema.sql actualizado en el SQL Editor y vuelve a intentar.')
+        setRestaurantProfile(next)
+        const removedPaths = restaurantProfile.gallery_urls.filter(url => !galleryUrls.includes(url)).map(getStorageImagePath).filter((path): path is string => Boolean(path))
+        if (removedPaths.length) {
+          try { await supabase!.storage.from(DISH_IMAGES_BUCKET).remove(removedPaths) } catch { /* Las fotos que no se pudieron limpiar no afectan el perfil guardado. */ }
+        }
+      }
+      setToast('Información del restaurante guardada.')
+    } catch (error) {
+      if (uploadedPaths.length) {
+        try { await supabase!.storage.from(DISH_IMAGES_BUCKET).remove(uploadedPaths) } catch { /* Se conserva el error original. */ }
+      }
+      const quotaError = error instanceof DOMException && error.name === 'QuotaExceededError'
+      setToast(quotaError ? 'El almacenamiento local está lleno. Prueba con fotos más pequeñas o conecta Supabase.' : error instanceof Error ? error.message : 'No se pudo guardar la información.')
+    } finally { setSaving(false) }
   }
 
   const toggleProduct = async (product: Product) => {
@@ -567,6 +645,7 @@ function AdminApp({ email, onSignOut, darkMode, onToggleTheme }: { email: string
   const navItems: { key: AdminView; icon: typeof LayoutDashboard; label: string }[] = [
     { key: 'resumen', icon: LayoutDashboard, label: 'Resumen' },
     { key: 'menu', icon: Utensils, label: 'Menú' },
+    { key: 'restaurante', icon: Store, label: 'Restaurante' },
     { key: 'mesas', icon: QrCode, label: 'Mesas y QR' },
     { key: 'cuentas', icon: ReceiptText, label: 'Cuentas' },
   ]
@@ -579,10 +658,11 @@ function AdminApp({ email, onSignOut, darkMode, onToggleTheme }: { email: string
       <div className="sidebar-user"><span className="user-avatar">{email.slice(0, 1).toUpperCase()}</span><span><strong>{email}</strong><small>Administrador de caja</small></span><button aria-label="Cerrar sesión" title="Cerrar sesión" onClick={onSignOut}><LogOut size={17} /></button></div>
     </aside>
     <main className="admin-main">
-      <header className="admin-topbar"><div><span className="eyebrow">LA MESA · ADMINISTRACIÓN</span><h1>{({ resumen: 'Resumen', menu: 'Tu menú', mesas: 'Mesas y códigos QR', cuentas: 'Cuentas de las mesas' })[view]}</h1></div><div className="admin-top-actions"><span className="today-label"><span className="status-dot" />Servicio activo</span><ThemeToggle darkMode={darkMode} onToggle={onToggleTheme} /><button className="icon-button notification-button" onClick={() => setView('cuentas')} aria-label="Ver cuentas"><Bell size={18} />{openOrders.length ? <i /> : null}</button><button className="admin-mobile-logout" onClick={onSignOut}><LogOut size={17} /></button></div></header>
+      <header className="admin-topbar"><div><span className="eyebrow">LA MESA · ADMINISTRACIÓN</span><h1>{({ resumen: 'Resumen', menu: 'Tu menú', restaurante: 'Nuestra cocina', mesas: 'Mesas y códigos QR', cuentas: 'Cuentas de las mesas' })[view]}</h1></div><div className="admin-top-actions"><span className="today-label"><span className="status-dot" />Servicio activo</span><ThemeToggle darkMode={darkMode} onToggle={onToggleTheme} /><button className="icon-button notification-button" onClick={() => setView('cuentas')} aria-label="Ver cuentas"><Bell size={18} />{openOrders.length ? <i /> : null}</button><button className="admin-mobile-logout" onClick={onSignOut}><LogOut size={17} /></button></div></header>
 
       {view === 'resumen' ? <DashboardView products={products} tables={tables} orderItems={orderItems} openBalance={openBalance} openOrders={openOrders} loading={loading} onView={setView} onPaid={markPaid} /> : null}
       {view === 'menu' ? <MenuView products={products} loading={loading} onCreate={() => setEditor('new')} onEdit={product => setEditor(product)} onToggle={toggleProduct} onDelete={deleteProduct} /> : null}
+      {view === 'restaurante' ? <RestaurantSettingsView profile={restaurantProfile} loading={restaurantLoading} saving={saving} onSave={saveRestaurant} /> : null}
       {view === 'mesas' ? <TablesView tables={tables} tableName={tableName} setTableName={setTableName} addTable={addTable} saving={saving} onToggle={toggleTable} onShowQr={setQrTable} /> : null}
       {view === 'cuentas' ? <AccountsView tables={tables} orders={orders} orderItems={orderItems} loading={loading} onPaid={markPaid} onStatus={setOrderStatus} /> : null}
     </main>
@@ -646,6 +726,60 @@ function AccountsView({ tables, orders, orderItems, loading, onPaid, onStatus }:
         <div className="table-order-list">{tableOrders.map(order => <article className="table-order" key={order.id}><div className="table-order-head"><span className="order-reference">Pedido {order.id.slice(0, 6).toUpperCase()}</span><span className="order-date">{new Date(order.created_at).toLocaleString('es-BO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span><StatusPill status={order.status} /><strong>{money(Number(order.total))}</strong>{!showClosed ? <select className="order-status-select" aria-label="Estado del pedido" value={order.status} onChange={event => onStatus(order, event.target.value as AdminOrder['status'])}><option value="pendiente">Recibido</option><option value="preparando">En preparación</option><option value="servido">Servido</option><option value="pagado">Pagado</option><option value="cancelado">Cancelado</option></select> : null}</div><div className="table-order-items">{(orderItems[order.id] ?? []).map((item, index) => <span key={`${order.id}-${index}`}><b>{item.quantity}×</b> {item.product_name}</span>)}</div>{order.note ? <div className="table-order-note"><span>Nota de cocina:</span> {order.note}</div> : null}</article>)}</div>
       </section>
     })}</div> : <section className="admin-panel"><EmptyAdmin icon={showClosed ? BadgeCheck : ReceiptText} title={showClosed ? 'Aún no hay cuentas pagadas' : 'No hay cuentas abiertas'} text={showClosed ? 'Las cuentas que cierres aparecerán aquí.' : 'Los pedidos de tus clientes aparecerán aquí al instante.'} /></section>}
+  </div>
+}
+
+function RestaurantSettingsView({ profile, loading, saving, onSave }: { profile: RestaurantProfile; loading: boolean; saving: boolean; onSave: (profile: RestaurantProfile, files: File[]) => void }) {
+  const [aboutText, setAboutText] = useState(profile.about_text)
+  const [galleryUrls, setGalleryUrls] = useState(profile.gallery_urls)
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([])
+  const [previews, setPreviews] = useState<string[]>([])
+  const [formError, setFormError] = useState('')
+
+  useEffect(() => {
+    setAboutText(profile.about_text)
+    setGalleryUrls(profile.gallery_urls)
+    setSelectedFiles([])
+  }, [profile])
+
+  useEffect(() => {
+    const urls = selectedFiles.map(file => URL.createObjectURL(file))
+    setPreviews(urls)
+    return () => urls.forEach(url => URL.revokeObjectURL(url))
+  }, [selectedFiles])
+
+  const addPhotos = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? [])
+    event.target.value = ''
+    setFormError('')
+    const maxBytes = isDemoMode ? 512 * 1024 : 5 * 1024 * 1024
+    const validFiles = files.filter(file => ['image/jpeg', 'image/png', 'image/webp'].includes(file.type) && file.size <= maxBytes)
+    if (validFiles.length !== files.length) setFormError(isDemoMode ? 'Usa fotos JPG, PNG o WebP de hasta 512 KB en modo demostración.' : 'Usa fotos JPG, PNG o WebP de hasta 5 MB.')
+    const slots = Math.max(0, 6 - galleryUrls.length - selectedFiles.length)
+    if (validFiles.length > slots) setFormError('Puedes mostrar hasta 6 fotos. Quita una foto antes de agregar más.')
+    setSelectedFiles(current => [...current, ...validFiles.slice(0, slots)])
+  }
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    setFormError('')
+    onSave({ about_text: aboutText.trim(), gallery_urls: galleryUrls }, selectedFiles)
+  }
+
+  return <div className="admin-content restaurant-settings-view">
+    <div className="content-intro"><div><h2>Acerca de nuestra cocina</h2><p>Escribe sobre tu restaurante y comparte fotos con quienes visitan el menú.</p></div></div>
+    <form className="admin-panel restaurant-settings-form" onSubmit={submit}>
+      <label className="restaurant-about-field"><span>Descripción del restaurante</span><textarea value={aboutText} onChange={event => setAboutText(event.target.value)} maxLength={3000} rows={7} placeholder="Cuenta cómo empezó tu restaurante, qué platos te representan o qué hace especial tu cocina…" /><small>{aboutText.length}/3000 caracteres</small></label>
+      <div className="restaurant-settings-gallery"><div className="restaurant-settings-gallery-heading"><div><strong>Fotos del restaurante</strong><small>Elige hasta 6 imágenes JPG, PNG o WebP.</small></div><label className="photo-picker"><ImagePlus size={15} /> Agregar fotos<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={addPhotos} disabled={loading || saving || galleryUrls.length + selectedFiles.length >= 6} /></label></div>
+        {galleryUrls.length || selectedFiles.length ? <div className="restaurant-admin-gallery-grid">
+          {galleryUrls.map((url, index) => <figure className="restaurant-admin-photo" key={`${url}-${index}`}><img src={url} alt={`Foto del restaurante ${index + 1}`} /><button type="button" className="restaurant-photo-remove" onClick={() => setGalleryUrls(current => current.filter((_, photoIndex) => photoIndex !== index))} aria-label={`Quitar foto ${index + 1}`}><X size={15} /></button></figure>)}
+          {selectedFiles.map((file, index) => <figure className="restaurant-admin-photo" key={`${file.name}-${file.lastModified}-${index}`}><img src={previews[index] ?? ''} alt={file.name} /><button type="button" className="restaurant-photo-remove" onClick={() => setSelectedFiles(current => current.filter((_, fileIndex) => fileIndex !== index))} aria-label={`Quitar ${file.name}`}><X size={15} /></button><figcaption>Nueva</figcaption></figure>)}
+        </div> : <div className="restaurant-settings-empty"><ImagePlus size={22} /><span>Todavía no agregaste fotos. Aparecerán en la página pública.</span></div>}
+        <p className="field-help">{isDemoMode ? 'Modo demostración: las fotos se guardan en este navegador y deben pesar hasta 512 KB.' : 'Las fotos se guardan en Supabase Storage. Cada imagen puede pesar hasta 5 MB.'}</p>
+      </div>
+      {formError ? <p className="form-error">{formError}</p> : null}
+      <div className="restaurant-settings-actions"><span>{loading ? 'Cargando información guardada…' : 'Los cambios se verán en “Nuestra cocina” en la página pública.'}</span><button className="button button-primary" disabled={loading || saving}>{saving ? 'Guardando…' : 'Guardar cambios'} <Check size={16} /></button></div>
+    </form>
   </div>
 }
 

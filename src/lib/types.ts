@@ -16,6 +16,11 @@ export type DiningTable = {
   is_active: boolean
 }
 
+export type RestaurantProfile = {
+  about_text: string
+  gallery_urls: string[]
+}
+
 export type OrderItem = {
   id?: string
   product_id?: string | null
