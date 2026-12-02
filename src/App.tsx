@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import type { Session } from '@supabase/supabase-js'
 import {
   ArrowDownLeft, ArrowLeft, ArrowRight, BadgeCheck, Bell, Check, ChefHat,
   CircleHelp, Clock3, CreditCard, FileText, LayoutDashboard, Leaf, LogOut,
-  Minus, Pencil, Plus, QrCode, ReceiptText, Search, Settings2,
-  ShoppingBag, ShoppingCart, Sparkles, Table2, Trash2, Utensils, X,
+  ImagePlus, Minus, Moon, Pencil, Plus, QrCode, ReceiptText, Search, Settings2,
+  ShoppingBag, ShoppingCart, Sparkles, Sun, Table2, Trash2, Utensils, X,
+  Upload,
 } from 'lucide-react'
 import { demoProducts, demoTables } from './lib/demo'
 import { isDemoMode, supabase } from './lib/supabase'
@@ -15,6 +16,33 @@ const money = (amount: number) => new Intl.NumberFormat('es-BO', { style: 'curre
 const DEMO_PRODUCTS_KEY = 'mesa-lista-demo-products'
 const DEMO_TABLES_KEY = 'mesa-lista-demo-tables'
 const DEMO_ORDERS_KEY = 'mesa-lista-demo-orders'
+const DISH_IMAGES_BUCKET = 'dish-images'
+const THEME_STORAGE_KEY = 'mesa-lista-theme'
+
+function getInitialDarkMode() {
+  try {
+    const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY)
+    if (savedTheme === 'dark' || savedTheme === 'light') return savedTheme === 'dark'
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false
+  } catch { return false }
+}
+
+function fileAsDataUrl(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('No se pudo leer la foto seleccionada.'))
+    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('No se pudo leer la foto seleccionada.'))
+    reader.readAsDataURL(file)
+  })
+}
+
+function getStorageImagePath(url: string | null) {
+  if (!url) return null
+  const marker = `/storage/v1/object/public/${DISH_IMAGES_BUCKET}/`
+  const markerIndex = url.indexOf(marker)
+  if (markerIndex < 0) return null
+  return decodeURIComponent(url.slice(markerIndex + marker.length))
+}
 
 function readStore<T>(key: string, fallback: T): T {
   try {
@@ -37,6 +65,12 @@ function App() {
   const [adminRoute, setAdminRoute] = useState(() => window.location.pathname.startsWith('/admin'))
   const [userEmail, setUserEmail] = useState<string | null>(null)
   const [demoAdmin, setDemoAdmin] = useState(false)
+  const [darkMode, setDarkMode] = useState(getInitialDarkMode)
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = darkMode ? 'dark' : 'light'
+    try { window.localStorage.setItem(THEME_STORAGE_KEY, darkMode ? 'dark' : 'light') } catch { /* El tema sigue aplicado aunque el navegador no permita guardar preferencias. */ }
+  }, [darkMode])
 
   useEffect(() => {
     const onPop = () => setAdminRoute(window.location.pathname.startsWith('/admin'))
@@ -74,17 +108,25 @@ function App() {
     setDemoAdmin(false)
     goMenu()
   }
+  const toggleTheme = () => setDarkMode(current => !current)
 
   if (adminRoute) {
     const authenticated = Boolean(userEmail) || demoAdmin
     return authenticated
-      ? <AdminApp email={userEmail ?? 'modo demostración'} onSignOut={signOut} />
-      : <AdminLogin onDemo={() => setDemoAdmin(true)} onBack={goMenu} />
+      ? <AdminApp email={userEmail ?? 'modo demostración'} onSignOut={signOut} darkMode={darkMode} onToggleTheme={toggleTheme} />
+      : <AdminLogin onDemo={() => setDemoAdmin(true)} onBack={goMenu} darkMode={darkMode} onToggleTheme={toggleTheme} />
   }
-  return <CustomerApp onAdmin={goAdmin} />
+  return <CustomerApp onAdmin={goAdmin} darkMode={darkMode} onToggleTheme={toggleTheme} />
 }
 
-function AdminLogin({ onDemo, onBack }: { onDemo: () => void; onBack: () => void }) {
+function ThemeToggle({ darkMode, onToggle, className = '' }: { darkMode: boolean; onToggle: () => void; className?: string }) {
+  const label = darkMode ? 'Cambiar al modo claro' : 'Activar modo oscuro'
+  return <button type="button" className={`theme-toggle ${className}`} onClick={onToggle} aria-label={label} aria-pressed={darkMode} title={label}>
+    {darkMode ? <Sun size={17} /> : <Moon size={17} />}
+  </button>
+}
+
+function AdminLogin({ onDemo, onBack, darkMode, onToggleTheme }: { onDemo: () => void; onBack: () => void; darkMode: boolean; onToggleTheme: () => void }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -120,6 +162,7 @@ function AdminLogin({ onDemo, onBack }: { onDemo: () => void; onBack: () => void
 
   return <main className="login-page">
     <button className="back-link" onClick={onBack}><ArrowLeft size={17} /> Volver al menú</button>
+    <ThemeToggle className="login-theme-toggle" darkMode={darkMode} onToggle={onToggleTheme} />
     <section className="login-card">
       <RestaurantEmblem size="large" />
       <span className="eyebrow">MESA LISTA · CAJA</span>
@@ -137,7 +180,7 @@ function AdminLogin({ onDemo, onBack }: { onDemo: () => void; onBack: () => void
   </main>
 }
 
-function CustomerApp({ onAdmin }: { onAdmin: () => void }) {
+function CustomerApp({ onAdmin, darkMode, onToggleTheme }: { onAdmin: () => void; darkMode: boolean; onToggleTheme: () => void }) {
   const query = new URLSearchParams(window.location.search)
   const requestedTable = query.get('mesa')?.toLowerCase() ?? ''
   const [products, setProducts] = useState<Product[]>(() => isDemoMode ? readStore(DEMO_PRODUCTS_KEY, demoProducts) : [])
@@ -249,6 +292,7 @@ function CustomerApp({ onAdmin }: { onAdmin: () => void }) {
         <button className="admin-entry" onClick={onAdmin} title="Acceso del administrador"><Settings2 size={16} /><span>Administrador</span></button>
         <button className="account-button" onClick={() => setAccountOpen(true)}><ReceiptText size={18} /><span>Cuenta del pedido</span>{orders.some(order => order.status !== 'pagado' && order.status !== 'cancelado') ? <i className="notification-dot" /> : null}</button>
         <button className="cart-icon-button" aria-label="Abrir carrito" onClick={() => setCartOpen(true)}><ShoppingBag size={19} />{cartCount ? <b>{cartCount}</b> : null}</button>
+        <ThemeToggle darkMode={darkMode} onToggle={onToggleTheme} />
       </div>
     </header>
 
@@ -313,7 +357,7 @@ function StatusPill({ status }: { status: string }) {
 
 type AdminView = 'resumen' | 'menu' | 'mesas' | 'cuentas'
 
-function AdminApp({ email, onSignOut }: { email: string; onSignOut: () => void }) {
+function AdminApp({ email, onSignOut, darkMode, onToggleTheme }: { email: string; onSignOut: () => void; darkMode: boolean; onToggleTheme: () => void }) {
   const [view, setView] = useState<AdminView>('resumen')
   const [products, setProducts] = useState<Product[]>(() => readStore(DEMO_PRODUCTS_KEY, demoProducts))
   const [tables, setTables] = useState<DiningTable[]>(() => readStore(DEMO_TABLES_KEY, demoTables))
@@ -371,26 +415,56 @@ function AdminApp({ email, onSignOut }: { email: string; onSignOut: () => void }
 
   const openOrders = orders.filter(order => order.status !== 'pagado' && order.status !== 'cancelado')
   const openBalance = openOrders.reduce((sum, order) => sum + Number(order.total), 0)
-  const saveProduct = async (values: Omit<Product, 'id'>, id?: string) => {
+  const saveProduct = async (values: Omit<Product, 'id'>, id?: string, imageFile?: File | null) => {
     setSaving(true)
+    let uploadedPath: string | null = null
+    const previousImageUrl = id ? products.find(product => product.id === id)?.image_url ?? null : null
     try {
+      let savedValues = values
+      if (imageFile) {
+        if (isDemoMode) {
+          savedValues = { ...values, image_url: await fileAsDataUrl(imageFile) }
+        } else {
+          const extension = imageFile.type === 'image/png' ? 'png' : imageFile.type === 'image/webp' ? 'webp' : 'jpg'
+          uploadedPath = `dishes/${crypto.randomUUID()}.${extension}`
+          const { error: uploadError } = await supabase!.storage.from(DISH_IMAGES_BUCKET).upload(uploadedPath, imageFile, {
+            cacheControl: '3600',
+            contentType: imageFile.type,
+            upsert: false,
+          })
+          if (uploadError) throw new Error('No se pudo subir la foto. Ejecuta el esquema actualizado de Supabase para crear el depósito de imágenes.')
+          const { data: publicImage } = supabase!.storage.from(DISH_IMAGES_BUCKET).getPublicUrl(uploadedPath)
+          savedValues = { ...values, image_url: publicImage.publicUrl }
+        }
+      }
+
       if (isDemoMode) {
         const current = readStore<Product[]>(DEMO_PRODUCTS_KEY, demoProducts)
-        const next: Product[] = id ? current.map(item => item.id === id ? { ...values, id } : item) : [{ ...values, id: crypto.randomUUID() }, ...current]
+        const next: Product[] = id ? current.map(item => item.id === id ? { ...savedValues, id } : item) : [{ ...savedValues, id: crypto.randomUUID() }, ...current]
         localStorage.setItem(DEMO_PRODUCTS_KEY, JSON.stringify(next))
         setProducts(next)
       } else if (id) {
-        const { error } = await supabase!.from('products').update(values).eq('id', id)
+        const { error } = await supabase!.from('products').update(savedValues).eq('id', id)
         if (error) throw error
         await reload()
       } else {
-        const { error } = await supabase!.from('products').insert(values)
+        const { error } = await supabase!.from('products').insert(savedValues)
         if (error) throw error
         await reload()
       }
+      const previousPath = getStorageImagePath(previousImageUrl)
+      if (!isDemoMode && previousPath && (uploadedPath !== null || savedValues.image_url !== previousImageUrl)) {
+        try { await supabase!.storage.from(DISH_IMAGES_BUCKET).remove([previousPath]) } catch { /* El plato ya se guardó; una foto antigua pendiente no debe invalidar el cambio. */ }
+      }
       setToast(id ? 'Plato actualizado.' : 'Plato agregado al menú.')
       setEditor(null)
-    } catch { setToast('No se pudo guardar el plato. Intenta de nuevo.') }
+    } catch (error) {
+      if (uploadedPath) {
+        try { await supabase!.storage.from(DISH_IMAGES_BUCKET).remove([uploadedPath]) } catch { /* El error original se muestra al administrador. */ }
+      }
+      const quotaError = error instanceof DOMException && error.name === 'QuotaExceededError'
+      setToast(quotaError ? 'El almacenamiento local está lleno. Activa Supabase para guardar más fotos.' : error instanceof Error ? error.message : 'No se pudo guardar el plato. Intenta de nuevo.')
+    }
     finally { setSaving(false) }
   }
 
@@ -417,6 +491,10 @@ function AdminApp({ email, onSignOut }: { email: string; onSignOut: () => void }
     } else {
       const { error } = await supabase!.from('products').delete().eq('id', product.id)
       if (error) { setToast('No se pudo eliminar el plato.'); return }
+      const imagePath = getStorageImagePath(product.image_url)
+      if (imagePath) {
+        try { await supabase!.storage.from(DISH_IMAGES_BUCKET).remove([imagePath]) } catch { /* La foto sobrante no impide borrar el plato. */ }
+      }
       await reload()
     }
     setToast('Plato eliminado del menú.')
@@ -496,12 +574,12 @@ function AdminApp({ email, onSignOut }: { email: string; onSignOut: () => void }
   return <div className="admin-layout">
     <aside className="admin-sidebar">
       <a className="brand admin-brand" href="/admin"><RestaurantEmblem /><span className="brand-copy"><strong>la mesa</strong><small>TRINIDAD · ADMINISTRACIÓN</small></span></a>
-      <div className="sidebar-caption">ADMINISTRACIÓN</div><nav className="admin-nav">{navItems.map(item => <button key={item.key} className={view === item.key ? 'active' : ''} onClick={() => setView(item.key)}><item.icon size={18} />{item.label}{item.key === 'cuentas' && openOrders.length ? <span className="nav-count">{openOrders.length}</span> : null}</button>)}</nav>
+      <div className="sidebar-caption">ADMINISTRACIÓN</div><nav className="admin-nav">{navItems.map(item => <button key={item.key} className={view === item.key ? 'active' : ''} title={item.label} aria-label={item.label} aria-current={view === item.key ? 'page' : undefined} onClick={() => setView(item.key)}><item.icon size={18} />{item.label}{item.key === 'cuentas' && openOrders.length ? <span className="nav-count">{openOrders.length}</span> : null}</button>)}</nav>
       <div className="sidebar-help"><div className="help-icon"><CircleHelp size={18} /></div><strong>¿Necesitas ayuda?</strong><span>Configura tu menú y comparte los QR con tus mesas.</span><button onClick={() => setView('mesas')}>Ver mis códigos <ArrowRight size={14} /></button></div>
       <div className="sidebar-user"><span className="user-avatar">{email.slice(0, 1).toUpperCase()}</span><span><strong>{email}</strong><small>Administrador de caja</small></span><button aria-label="Cerrar sesión" title="Cerrar sesión" onClick={onSignOut}><LogOut size={17} /></button></div>
     </aside>
     <main className="admin-main">
-      <header className="admin-topbar"><div><span className="eyebrow">LA MESA · ADMINISTRACIÓN</span><h1>{({ resumen: 'Resumen', menu: 'Tu menú', mesas: 'Mesas y códigos QR', cuentas: 'Cuentas de las mesas' })[view]}</h1></div><div className="admin-top-actions"><span className="today-label"><span className="status-dot" />Servicio activo</span><button className="icon-button notification-button" onClick={() => setView('cuentas')} aria-label="Ver cuentas"><Bell size={18} />{openOrders.length ? <i /> : null}</button><button className="admin-mobile-logout" onClick={onSignOut}><LogOut size={17} /></button></div></header>
+      <header className="admin-topbar"><div><span className="eyebrow">LA MESA · ADMINISTRACIÓN</span><h1>{({ resumen: 'Resumen', menu: 'Tu menú', mesas: 'Mesas y códigos QR', cuentas: 'Cuentas de las mesas' })[view]}</h1></div><div className="admin-top-actions"><span className="today-label"><span className="status-dot" />Servicio activo</span><ThemeToggle darkMode={darkMode} onToggle={onToggleTheme} /><button className="icon-button notification-button" onClick={() => setView('cuentas')} aria-label="Ver cuentas"><Bell size={18} />{openOrders.length ? <i /> : null}</button><button className="admin-mobile-logout" onClick={onSignOut}><LogOut size={17} /></button></div></header>
 
       {view === 'resumen' ? <DashboardView products={products} tables={tables} orderItems={orderItems} openBalance={openBalance} openOrders={openOrders} loading={loading} onView={setView} onPaid={markPaid} /> : null}
       {view === 'menu' ? <MenuView products={products} loading={loading} onCreate={() => setEditor('new')} onEdit={product => setEditor(product)} onToggle={toggleProduct} onDelete={deleteProduct} /> : null}
@@ -571,19 +649,73 @@ function AccountsView({ tables, orders, orderItems, loading, onPaid, onStatus }:
   </div>
 }
 
-function ProductEditor({ initial, saving, onClose, onSave }: { initial: Product | null; saving: boolean; onClose: () => void; onSave: (values: Omit<Product, 'id'>, id?: string) => void }) {
+function ProductEditor({ initial, saving, onClose, onSave }: { initial: Product | null; saving: boolean; onClose: () => void; onSave: (values: Omit<Product, 'id'>, id?: string, imageFile?: File | null) => void }) {
   const [name, setName] = useState(initial?.name ?? '')
   const [description, setDescription] = useState(initial?.description ?? '')
   const [price, setPrice] = useState(initial?.price?.toString() ?? '')
   const [category, setCategory] = useState(initial?.category ?? 'Platos fuertes')
   const [imageUrl, setImageUrl] = useState(initial?.image_url ?? '')
+  const [imageFile, setImageFile] = useState<File | null>(null)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(initial?.image_url ?? null)
   const [formError, setFormError] = useState('')
+  useEffect(() => {
+    if (!imageFile) { setPreviewUrl(imageUrl || null); return }
+    const localUrl = URL.createObjectURL(imageFile)
+    setPreviewUrl(localUrl)
+    return () => URL.revokeObjectURL(localUrl)
+  }, [imageFile, imageUrl])
+
+  const chooseImage = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0]
+    if (!file) return
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp']
+    const maxBytes = isDemoMode ? 900 * 1024 : 5 * 1024 * 1024
+    if (!allowedTypes.includes(file.type)) {
+      setFormError('Elige una imagen JPG, PNG o WebP.')
+      event.currentTarget.value = ''
+      return
+    }
+    if (file.size > maxBytes) {
+      setFormError(isDemoMode ? 'En demostración, la foto puede pesar hasta 900 KB.' : 'La foto puede pesar hasta 5 MB.')
+      event.currentTarget.value = ''
+      return
+    }
+    setFormError('')
+    setImageFile(file)
+    setImageUrl('')
+  }
+
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (Number(price) < 0 || !Number.isFinite(Number(price))) { setFormError('Ingresa un precio válido.'); return }
-    onSave({ name: name.trim(), description: description.trim(), price: Number(price), category: category.trim(), image_url: imageUrl.trim() || null, is_available: initial?.is_available ?? true, sort_order: initial?.sort_order ?? 0 }, initial?.id)
+    onSave({ name: name.trim(), description: description.trim(), price: Number(price), category: category.trim(), image_url: imageUrl.trim() || null, is_available: initial?.is_available ?? true, sort_order: initial?.sort_order ?? 0 }, initial?.id, imageFile)
   }
-  return <div className="overlay centered" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}><section className="form-modal product-editor"><div className="modal-heading"><div className="modal-heading-icon"><Utensils size={19} /></div><div><span className="eyebrow">MENÚ DEL RESTAURANTE</span><h2>{initial ? 'Editar plato' : 'Agregar un plato'}</h2></div><button className="icon-button" onClick={onClose} aria-label="Cerrar"><X size={20} /></button></div><form className="editor-form" onSubmit={submit}><label>Nombre del plato<input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="Ej. Pasta cremosa" required maxLength={80} /></label><label>Descripción<textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="Ingredientes y qué lo hace especial" required maxLength={300} rows={3} /></label><div className="form-two-col"><label>Precio (Bs)<input type="number" min="0" step="0.5" value={price} onChange={e => setPrice(e.target.value)} placeholder="0.00" required /></label><label>Categoría<input value={category} onChange={e => setCategory(e.target.value)} placeholder="Platos fuertes" list="category-options" required /><datalist id="category-options"><option value="Entradas" /><option value="Platos fuertes" /><option value="Bebidas" /><option value="Postres" /></datalist></label></div><label>Imagen del plato <span className="optional-label">OPCIONAL</span><input type="url" value={imageUrl} onChange={e => setImageUrl(e.target.value)} placeholder="https://..." /></label><p className="field-help">Pega un enlace directo a la foto del plato.</p>{formError ? <p className="form-error">{formError}</p> : null}<div className="modal-actions"><button className="button button-secondary" type="button" onClick={onClose}>Cancelar</button><button className="button button-primary" disabled={saving}>{saving ? 'Guardando…' : initial ? 'Guardar cambios' : 'Agregar al menú'} <ArrowRight size={15} /></button></div></form></section></div>
+  return <div className="overlay centered" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+    <section className="form-modal product-editor">
+      <div className="modal-heading"><div className="modal-heading-icon"><Utensils size={19} /></div><div><span className="eyebrow">MENÚ DEL RESTAURANTE</span><h2>{initial ? 'Editar plato' : 'Agregar un plato'}</h2></div><button className="icon-button" onClick={onClose} aria-label="Cerrar"><X size={20} /></button></div>
+      <form className="editor-form" onSubmit={submit}>
+        <label>Nombre del plato<input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="Ej. Pasta cremosa" required maxLength={80} /></label>
+        <label>Descripción<textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="Ingredientes y qué lo hace especial" required maxLength={300} rows={3} /></label>
+        <div className="form-two-col">
+          <label>Precio (Bs)<input type="number" min="0" step="0.5" value={price} onChange={e => setPrice(e.target.value)} placeholder="0.00" required /></label>
+          <label>Categoría<input value={category} onChange={e => setCategory(e.target.value)} placeholder="Platos fuertes" list="category-options" required /><datalist id="category-options"><option value="Entradas" /><option value="Platos fuertes" /><option value="Bebidas" /><option value="Postres" /></datalist></label>
+        </div>
+        <div className="photo-upload-field">
+          <span className="photo-upload-title">Foto del plato <span className="optional-label">OPCIONAL</span></span>
+          <div className="photo-upload-control">
+            <div className="photo-preview">{previewUrl ? <img src={previewUrl} alt="Vista previa del plato" /> : <ImagePlus size={25} />}</div>
+            <div className="photo-upload-actions">
+              <label className="photo-picker"><Upload size={15} /><span>{previewUrl ? 'Cambiar foto' : 'Elegir foto'}</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseImage} /></label>
+              {previewUrl ? <button className="photo-remove" type="button" onClick={() => { setImageFile(null); setImageUrl(''); setFormError('') }}>Quitar foto</button> : null}
+              <small>JPG, PNG o WebP · {isDemoMode ? 'máximo 900 KB en demostración' : 'máximo 5 MB'}</small>
+            </div>
+          </div>
+        </div>
+        {formError ? <p className="form-error">{formError}</p> : null}
+        <div className="modal-actions"><button className="button button-secondary" type="button" onClick={onClose}>Cancelar</button><button className="button button-primary" disabled={saving}>{saving ? 'Guardando…' : initial ? 'Guardar cambios' : 'Agregar al menú'} <ArrowRight size={15} /></button></div>
+      </form>
+    </section>
+  </div>
 }
 
 function QrModal({ table, onClose }: { table: DiningTable; onClose: () => void }) {

@@ -128,6 +128,41 @@ grant select, insert, update, delete on public.products, public.restaurant_table
 grant select on public.orders, public.order_items to authenticated;
 grant update (status, updated_at) on public.orders to authenticated;
 
+-- Depósito público para mostrar las fotos de los platos en el menú.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'dish-images',
+  'dish-images',
+  true,
+  5242880,
+  array['image/jpeg', 'image/png', 'image/webp']::text[]
+)
+on conflict (id) do update
+set public = excluded.public,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "Lectura pública de fotos de platos" on storage.objects;
+create policy "Lectura pública de fotos de platos"
+  on storage.objects for select to anon, authenticated
+  using (bucket_id = 'dish-images');
+
+drop policy if exists "Administrador sube fotos de platos" on storage.objects;
+create policy "Administrador sube fotos de platos"
+  on storage.objects for insert to authenticated
+  with check (bucket_id = 'dish-images' and public.is_staff());
+
+drop policy if exists "Administrador reemplaza fotos de platos" on storage.objects;
+create policy "Administrador reemplaza fotos de platos"
+  on storage.objects for update to authenticated
+  using (bucket_id = 'dish-images' and public.is_staff())
+  with check (bucket_id = 'dish-images' and public.is_staff());
+
+drop policy if exists "Administrador elimina fotos de platos" on storage.objects;
+create policy "Administrador elimina fotos de platos"
+  on storage.objects for delete to authenticated
+  using (bucket_id = 'dish-images' and public.is_staff());
+
 create or replace function public.create_guest_order(
   p_table_code text,
   p_guest_token uuid,

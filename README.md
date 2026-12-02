@@ -14,7 +14,7 @@ npm run dev
 ## Conectar Supabase
 
 1. Crea un proyecto en Supabase.
-2. En el SQL Editor del proyecto, ejecuta [`supabase/schema.sql`](./supabase/schema.sql).
+2. En el SQL Editor del proyecto, ejecuta [`supabase/schema.sql`](./supabase/schema.sql). Si ya lo ejecutaste antes, vuelve a ejecutar el archivo actualizado para crear el depósito `dish-images` y sus permisos de Storage.
 3. Crea en **Authentication → Users** el usuario con correo indicado por `VITE_ADMIN_EMAIL` y contraseña `admin1234`. Luego habilítalo en `staff_members` con este SQL:
 
    ```sql
@@ -39,7 +39,9 @@ Al desplegar, configura el dominio final como URL del sitio en Authentication. L
 - Menú por categorías, búsqueda, carrito y notas para cocina.
 - Pedidos ligados a la mesa y consulta privada de la cuenta desde el mismo navegador.
 - Panel de administración protegido por Supabase Auth.
-- Gestión de platos, precios, descripción, categoría, foto por URL y disponibilidad.
+- Gestión de platos, precios, descripción, categoría, foto subida desde el dispositivo y disponibilidad.
+- Almacenamiento público de fotos en Supabase Storage; solo el administrador habilitado puede cargarlas, reemplazarlas o eliminarlas.
 - Alta de mesas, QR individual, vista para impresión y pausa de mesas.
 - Vista de cuentas con detalle de pedidos, actualización de estado y cierre de pago.
+- Modo claro y oscuro con preferencia guardada en el navegador.
 - Las políticas RLS limitan las consultas públicas del navegador; el envío de pedidos valida mesa, disponibilidad y precio actual dentro de una función SQL.
