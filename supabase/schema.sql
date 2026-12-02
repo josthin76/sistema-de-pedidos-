@@ -26,10 +26,67 @@ create table if not exists public.restaurant_tables (
 
 create table if not exists public.restaurant_profile (
   id boolean primary key default true check (id),
-  about_text text not null default '' check (char_length(about_text) <= 3000),
+  restaurant_name text not null default 'la mesa',
+  location_label text not null default 'TRINIDAD · 18 DE NOVIEMBRE',
+  logo_url text not null default '',
+  hero_eyebrow text not null default 'BUENOS INGREDIENTES, BUENOS MOMENTOS',
+  hero_title text not null default E'Una buena comida\nempieza aquí.',
+  hero_description text not null default 'Sabores honestos, ingredientes frescos y un menú pensado para disfrutar sin prisa.',
+  hero_cta_text text not null default 'Explorar el menú',
+  hero_image_url text not null default 'https://images.unsplash.com/photo-1476224203421-9ac39bcb3327?auto=format&fit=crop&w=1400&q=90',
+  hero_image_caption text not null default 'De la cocina',
+  hero_image_detail text not null default 'a tu mesa',
+  hero_badge_top text not null default 'Fresco',
+  hero_badge_bottom text not null default 'local',
+  hero_meta_title text not null default 'Hecho con cariño',
+  hero_meta_detail text not null default 'y productos locales',
+  hero_open_label text not null default 'Abierto hoy',
+  menu_eyebrow text not null default 'HECHO AL MOMENTO',
+  menu_title text not null default 'Encuentra tu favorito',
+  menu_description text not null default 'Elige algo rico. Nosotros nos encargamos del resto.',
+  prep_title text not null default 'Preparado al pedir',
+  prep_description text not null default 'Tiempo estimado: 20–30 min',
+  about_eyebrow text not null default 'NUESTRA COCINA',
+  about_title text not null default 'Acerca de nuestra cocina',
+  about_text text not null default 'Pronto compartiremos aquí la historia, los sabores y los momentos que hacen especial a nuestro restaurante.' check (char_length(about_text) <= 3000),
+  about_caption text not null default 'Preparado para disfrutar en la mesa.',
   gallery_urls text[] not null default '{}'::text[],
+  highlights jsonb not null default '[{"title":"Ingredientes frescos","detail":"Elegidos cada día"},{"title":"Cocina con cariño","detail":"Hecho al momento"},{"title":"Compra sin sorpresas","detail":"Tu cuenta siempre visible"}]'::jsonb,
+  footer_text text not null default 'Un buen momento empieza en la mesa.',
   updated_at timestamptz not null default now()
 );
+
+alter table public.restaurant_profile
+  add column if not exists restaurant_name text not null default 'la mesa',
+  add column if not exists location_label text not null default 'TRINIDAD · 18 DE NOVIEMBRE',
+  add column if not exists logo_url text not null default '',
+  add column if not exists hero_eyebrow text not null default 'BUENOS INGREDIENTES, BUENOS MOMENTOS',
+  add column if not exists hero_title text not null default E'Una buena comida\nempieza aquí.',
+  add column if not exists hero_description text not null default 'Sabores honestos, ingredientes frescos y un menú pensado para disfrutar sin prisa.',
+  add column if not exists hero_cta_text text not null default 'Explorar el menú',
+  add column if not exists hero_image_url text not null default 'https://images.unsplash.com/photo-1476224203421-9ac39bcb3327?auto=format&fit=crop&w=1400&q=90',
+  add column if not exists hero_image_caption text not null default 'De la cocina',
+  add column if not exists hero_image_detail text not null default 'a tu mesa',
+  add column if not exists hero_badge_top text not null default 'Fresco',
+  add column if not exists hero_badge_bottom text not null default 'local',
+  add column if not exists hero_meta_title text not null default 'Hecho con cariño',
+  add column if not exists hero_meta_detail text not null default 'y productos locales',
+  add column if not exists hero_open_label text not null default 'Abierto hoy',
+  add column if not exists menu_eyebrow text not null default 'HECHO AL MOMENTO',
+  add column if not exists menu_title text not null default 'Encuentra tu favorito',
+  add column if not exists menu_description text not null default 'Elige algo rico. Nosotros nos encargamos del resto.',
+  add column if not exists prep_title text not null default 'Preparado al pedir',
+  add column if not exists prep_description text not null default 'Tiempo estimado: 20–30 min',
+  add column if not exists about_eyebrow text not null default 'NUESTRA COCINA',
+  add column if not exists about_title text not null default 'Acerca de nuestra cocina',
+  add column if not exists about_caption text not null default 'Preparado para disfrutar en la mesa.',
+  add column if not exists highlights jsonb not null default '[{"title":"Ingredientes frescos","detail":"Elegidos cada día"},{"title":"Cocina con cariño","detail":"Hecho al momento"},{"title":"Compra sin sorpresas","detail":"Tu cuenta siempre visible"}]'::jsonb,
+  add column if not exists footer_text text not null default 'Un buen momento empieza en la mesa.';
+
+alter table public.restaurant_profile alter column about_text set default 'Pronto compartiremos aquí la historia, los sabores y los momentos que hacen especial a nuestro restaurante.';
+update public.restaurant_profile
+set about_text = 'Pronto compartiremos aquí la historia, los sabores y los momentos que hacen especial a nuestro restaurante.'
+where id is true and about_text = '';
 
 insert into public.restaurant_profile (id) values (true)
 on conflict (id) do nothing;

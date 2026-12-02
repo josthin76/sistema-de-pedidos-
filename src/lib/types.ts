@@ -17,8 +17,33 @@ export type DiningTable = {
 }
 
 export type RestaurantProfile = {
+  restaurant_name: string
+  location_label: string
+  logo_url: string
+  hero_eyebrow: string
+  hero_title: string
+  hero_description: string
+  hero_cta_text: string
+  hero_image_url: string
+  hero_image_caption: string
+  hero_image_detail: string
+  hero_badge_top: string
+  hero_badge_bottom: string
+  hero_meta_title: string
+  hero_meta_detail: string
+  hero_open_label: string
+  menu_eyebrow: string
+  menu_title: string
+  menu_description: string
+  prep_title: string
+  prep_description: string
+  about_eyebrow: string
+  about_title: string
+  about_caption: string
   about_text: string
   gallery_urls: string[]
+  highlights: { title: string; detail: string }[]
+  footer_text: string
 }
 
 export type OrderItem = {
